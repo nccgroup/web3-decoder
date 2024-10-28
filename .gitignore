@@ -1,0 +1,121 @@
+# Ignore Gradle project-specific cache directory
+.gradle
+
+# Ignore Gradle build output directory
+build
+
+# Local configuration file (sdk location, etc)
+local.properties
+
+# Gradle Wrapper
+!gradle/wrapper/gradle-wrapper.jar
+!gradlew
+!gradlew.bat
+
+# Compiled class files
+*.class
+
+# Log files
+*.log
+
+# BlueJ files
+*.ctxt
+
+# Mobile Tools for Java (J2ME)
+.mtj.tmp/
+
+# Package Files #
+*.jar
+*.war
+*.ear
+*.zip
+*.tar.gz
+*.rar
+
+# Virtual machine crash logs
+hs_err_pid*
+
+# Eclipse files
+.metadata/
+*.bak
+*.tmp
+*.swp
+*.idea/
+*.iml
+*.ipr
+*.iws
+*.class
+.project
+.classpath
+.cproject
+.settings/
+.idea/
+
+# NetBeans files
+nbproject/
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
+
+# VS Code files
+.vscode/
+
+# Mac OS files
+.DS_Store
+
+# Windows files
+Thumbs.db
+
+# Maven directories
+target/
+
+# Other build directories
+out/
+bin/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+
+# Generated files
+gen/
+
+# IntelliJ IDEA
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Lombok generated files
+lombok.config
+
+# Kubernetes Configs
+kubernetes.yml
+kubernetes/
+
+# Ignore Gradle GUI config
+gradle-app.setting
+
+# SonarQube generated files
+.sonar/
+
+# Logs and databases
+*.log
+*.sql
+*.sqlite
+
+# Test reports
+test-results/
+test-output/
+
+# Sensitive or secret files
+*.key
+*.pem
+*.pub
+*.enc
+
+# Backup files
+*.bck
