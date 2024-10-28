@@ -13,6 +13,7 @@ import java.awt.*;
 public class AbiEditorPanel extends JPanel {
     private final RawEditor abiEditor;
     private JButton saveButton;
+    private JLabel chainAndContractLabel; // Label for chain ID and contract address
 
     private int currentChainId = -1;
     private String currentContractAddress = null;
@@ -50,22 +51,34 @@ public class AbiEditorPanel extends JPanel {
     private void initializeUI() {
         setLayout(new BorderLayout());
 
+        // Panel to hold editor label and chain/contract info
+        JPanel headerPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
+
         // Label for the ABI Editor
         JLabel editorLabel = new JLabel("ABI Editor:");
         editorLabel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-        add(editorLabel, BorderLayout.NORTH);
+        editorLabel.setFont(editorLabel.getFont().deriveFont(Font.BOLD));
+        headerPanel.add(editorLabel);
+
+        // Label to display Chain ID and Contract Address
+        chainAndContractLabel = new JLabel();
+        headerPanel.add(chainAndContractLabel);
+
+        add(headerPanel, BorderLayout.NORTH);
 
         // ABI Editor Setup
         abiEditor.setEditable(true);
         add(abiEditor.uiComponent(), BorderLayout.CENTER);
 
-        // Save Button
+        // Panel for Save Button
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+
         saveButton = new JButton("Save");
         saveButton.setToolTipText("Save the edited ABI.");
         saveButton.setEnabled(false); // Initially disabled
         saveButton.addActionListener(e -> saveAbi());
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         buttonPanel.add(saveButton);
+
         add(buttonPanel, BorderLayout.SOUTH);
     }
 
@@ -90,8 +103,10 @@ public class AbiEditorPanel extends JPanel {
         // Enable or disable the Save button based on whether a valid ABI is loaded
         if (chainId != -1 && contractAddress != null && !contractAddress.isEmpty()) {
             saveButton.setEnabled(true);
+            chainAndContractLabel.setText("Chain ID: " + chainId + ", Contract: " + contractAddress);
         } else {
             saveButton.setEnabled(false);
+            chainAndContractLabel.setText("");
         }
     }
 
@@ -105,7 +120,8 @@ public class AbiEditorPanel extends JPanel {
 
             // Validate that the edited ABI is valid JSON
             if (!isValidJson(editedAbi)) {
-                JOptionPane.showMessageDialog(this, "Invalid ABI format. Please ensure it is valid JSON.", "Input Error", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "Invalid ABI format. Please ensure it is valid JSON.", 
+                                        "Input Error", JOptionPane.ERROR_MESSAGE);
                 return;
             }
 

@@ -47,16 +47,20 @@ public class MainChainsPanel extends JPanel {
     private void initializeUI() {
         setLayout(new BorderLayout());
 
+        // Create titled panels for ChainsListPanel and CachedAbisListPanel
+        JPanel chainsPanelWithTitle = createTitledPanel("Chains Management", chainsListPanel);
+        JPanel cachedAbisPanelWithTitle = createTitledPanel("Cached ABIs", cachedAbisListPanel);
+
         // Create the horizontal split pane for ChainsListPanel and CachedAbisListPanel
         JSplitPane horizontalSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
         horizontalSplitPane.setResizeWeight(0.5); // Equal space allocation
         horizontalSplitPane.setDividerLocation(0.5);
 
-        // Add ChainsListPanel to the left
-        horizontalSplitPane.setLeftComponent(chainsListPanel);
+        // Add ChainsListPanel with title to the left
+        horizontalSplitPane.setLeftComponent(chainsPanelWithTitle);
 
-        // Add CachedAbisListPanel to the right
-        horizontalSplitPane.setRightComponent(cachedAbisListPanel);
+        // Add CachedAbisListPanel with title to the right
+        horizontalSplitPane.setRightComponent(cachedAbisPanelWithTitle);
 
         // Create the vertical split pane to divide the window into top (splitPane) and bottom (AbiEditorPanel)
         JSplitPane verticalSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
@@ -85,7 +89,28 @@ public class MainChainsPanel extends JPanel {
      * Loads data into ChainsListPanel and CachedAbisListPanel.
      */
     private void loadData() {
-        //chainsListPanel.loadData();
-        //cachedAbisListPanel.loadData();
+        chainsListPanel.loadData();
+        cachedAbisListPanel.loadData();
+    }
+
+    /**
+     * Utility method to create a titled panel.
+     *
+     * @param title The title to set above the panel.
+     * @param panel The main panel to be titled.
+     * @return A JPanel containing the title and the main panel.
+     */
+    private JPanel createTitledPanel(String title, JPanel panel) {
+        JPanel titledPanel = new JPanel(new BorderLayout());
+        
+        // Add a title label at the top
+        JLabel titleLabel = new JLabel(title, SwingConstants.CENTER);
+        titleLabel.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 0));
+        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD));
+        
+        titledPanel.add(titleLabel, BorderLayout.NORTH);
+        titledPanel.add(panel, BorderLayout.CENTER);
+
+        return titledPanel;
     }
 }
