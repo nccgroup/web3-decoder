@@ -47,6 +47,22 @@ class ABIInputDecoderTest {
         //assertEquals(100L, ((Number) args.get("amount")).longValue());
     }
 
+    @Test
+    @DisplayName("Test decoding input for a simple function")
+    void testDecodebalanceOfFunction() throws Exception {
+        final String abi = new String(Files.readAllBytes(Paths.get("src/test/resources/abi_0x3f382dbd960e3a9bbceae22651e88158d2791550.json")));
+        String inputData = "0x70a082310000000000000000000000006e2cb485076ebc5f5fdf7be66ad750bee385cf7a";
+
+        Map<String, Object> decoded = ABIInputDecoder.decodeInput(abi, inputData);
+
+        assertEquals("balanceOf(address)", decoded.get("function"));
+
+        Map<String, Object> args = (Map<String, Object>) decoded.get("args");
+        assertEquals(args.get("_owner"), "0x6e2cb485076ebc5f5fdf7be66ad750bee385cf7a"); 
+
+        //assertEquals(100L, ((Number) args.get("amount")).longValue());
+    }
+
     // @Test
     // @DisplayName("Test decoding input for a function with array parameters")
     // void testDecodeFunctionWithArray() throws Exception {

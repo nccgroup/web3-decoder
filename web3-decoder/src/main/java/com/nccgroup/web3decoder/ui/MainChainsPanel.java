@@ -4,9 +4,11 @@ package com.nccgroup.web3decoder.ui;
 import com.nccgroup.web3decoder.persistence.CachedAbis;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.ui.contextmenu.ComponentEvent;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.*;
 
 /**
  * The main UI component that holds the layout for Chains and Cached ABIs management.
@@ -39,42 +41,46 @@ public class MainChainsPanel extends JPanel {
 
         initializeUI();
         loadData();
+
+        // Add a component listener to refresh data when the panel becomes visible
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(java.awt.event.ComponentEvent e) {
+                refreshCachedAbisList();
+            }
+        });
     }
+
+    // Method to refresh the cached ABIs list
+    private void refreshCachedAbisList() {
+        cachedAbisListPanel.loadData();
+    }
+
 
     /**
      * Initializes the UI layout by arranging the ChainsListPanel, CachedAbisListPanel, and AbiEditorPanel.
      */
     private void initializeUI() {
-        setLayout(new BorderLayout());
+        setLayout(new GridLayout(1, 2)); // Two columns
+
+        // Left panel with two rows (Chains Management and Cached ABIs)
+        JPanel leftPanel = new JPanel();
+        leftPanel.setLayout(new GridLayout(2, 1)); // Two rows in the first column
 
         // Create titled panels for ChainsListPanel and CachedAbisListPanel
         JPanel chainsPanelWithTitle = createTitledPanel("Chains Management", chainsListPanel);
         JPanel cachedAbisPanelWithTitle = createTitledPanel("Cached ABIs", cachedAbisListPanel);
 
-        // Create the horizontal split pane for ChainsListPanel and CachedAbisListPanel
-        JSplitPane horizontalSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-        horizontalSplitPane.setResizeWeight(0.5); // Equal space allocation
-        horizontalSplitPane.setDividerLocation(0.5);
+        // Add Chains Management and Cached ABIs panels to the left column
+        leftPanel.add(chainsPanelWithTitle);
+        leftPanel.add(cachedAbisPanelWithTitle);
 
-        // Add ChainsListPanel with title to the left
-        horizontalSplitPane.setLeftComponent(chainsPanelWithTitle);
+        // Add the ABI Editor in the right column
+        JPanel rightPanel = createTitledPanel("ABI Editor", abiEditorPanel);
 
-        // Add CachedAbisListPanel with title to the right
-        horizontalSplitPane.setRightComponent(cachedAbisPanelWithTitle);
-
-        // Create the vertical split pane to divide the window into top (splitPane) and bottom (AbiEditorPanel)
-        JSplitPane verticalSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-        verticalSplitPane.setResizeWeight(0.2); 
-        verticalSplitPane.setDividerLocation(0.2);
-
-        // Add the horizontal split pane to the top of the vertical split pane
-        verticalSplitPane.setTopComponent(horizontalSplitPane);
-
-        // Add the AbiEditorPanel to the bottom of the vertical split pane
-        verticalSplitPane.setBottomComponent(abiEditorPanel);
-
-        // Add the vertical split pane to the main panel
-        add(verticalSplitPane, BorderLayout.CENTER);
+        // Add both left and right panels to the main layout
+        add(leftPanel);
+        add(rightPanel);
 
         // Set AbiSelectionListener
         cachedAbisListPanel.setAbiSelectionListener((chainId, contractAddress, abi) -> {
