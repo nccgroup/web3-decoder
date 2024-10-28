@@ -1,10 +1,11 @@
 // File: CachedAbisListPanel.java
 package com.nccgroup.web3decoder.ui;
 
+import com.nccgroup.web3decoder.etherscan.EtherscanAPI;
 import com.nccgroup.web3decoder.persistence.CachedAbis;
 import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
-import com.nccgroup.web3decoder.EtherscanAPI;
+
 import burp.api.montoya.MontoyaApi;
 
 import javax.swing.*;

@@ -1,4 +1,4 @@
-package com.nccgroup.web3decoder;
+package com.nccgroup.web3decoder.decoder;
 
 import com.fasterxml.jackson.core.type.TypeReference;  // Jackson for ABI JSON parsing
 import com.fasterxml.jackson.databind.ObjectMapper;

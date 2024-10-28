@@ -1,4 +1,4 @@
-package com.nccgroup.web3decoder;
+package com.nccgroup.web3decoder.etherscan;
 
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;

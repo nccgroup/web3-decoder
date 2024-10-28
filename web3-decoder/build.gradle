@@ -6,6 +6,9 @@ plugins {
 group 'com.nccgroup.web3-decoder'
 version '1.0.0'
 
+//sourceCompatibility = JavaVersion.VERSION_1_8
+//targetCompatibility = JavaVersion.VERSION_1_8
+
 repositories {
     mavenLocal()
     mavenCentral()
@@ -15,7 +18,11 @@ dependencies {
     implementation 'net.portswigger.burp.extensions:montoya-api:+'
     implementation 'org.json:json:20240303'
     implementation 'org.web3j:core:4.9.1'
-    implementation 'com.fifesoft:rsyntaxtextarea:3.5.2'
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.3'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.3'
+
+    //implementation 'com.fifesoft:rsyntaxtextarea:3.5.2'
+
 }
 
 jar {
@@ -41,6 +48,10 @@ task buildAndJar(type: GradleBuild) {
     tasks = ['build', 'jar']
 }
 
-run {
-    args 'path/to/abi.json', '0x...inputdata' // Modify with actual paths and input data
+// run {
+//     args 'path/to/abi.json', '0x...inputdata' // Modify with actual paths and input data
+// }
+
+test {
+    useJUnitPlatform()
 }
