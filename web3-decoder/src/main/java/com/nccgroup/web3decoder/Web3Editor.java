@@ -22,6 +22,7 @@ import java.awt.*;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Optional;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 
@@ -35,6 +36,11 @@ import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 
 import static burp.api.montoya.core.ByteArray.byteArray;
+import com.fasterxml.jackson.core.type.TypeReference;
+
+
+import org.web3j.utils.Numeric;
+
 
 class Web3Editor implements ExtensionProvidedHttpRequestEditor
 {
@@ -48,8 +54,9 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
     // Thread-safe cache to store URL -> chainId mappings
     private static final Map<String, Integer> chainIdCache = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper; // Jackson ObjectMapper
-
     private ParsedHttpParameter parsedHttpParameter;
+    private String abiJson; // Store the ABI JSON
+
 
     Web3Editor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext)
     {
@@ -76,11 +83,36 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
 
         if (requestEditor.isModified())
         {
-            // reserialize data
-            String base64Encoded = base64Utils.encodeToString(requestEditor.getContents(), Base64EncodingOptions.URL);
-            String encodedData = urlUtils.encode(base64Encoded);
+            try {
+                // Get the edited content from the editor
+                String editedContent = new String(requestEditor.getContents().getBytes()).trim();
 
-            request = requestResponse.request().withUpdatedParameters(HttpParameter.parameter(parsedHttpParameter.name(), encodedData, parsedHttpParameter.type()));
+                // Parse the edited JSON content
+                ObjectMapper objectMapper = new ObjectMapper();
+                Map<String, Object> editedData = objectMapper.readValue(editedContent, new TypeReference<Map<String, Object>>() {});
+
+                // Extract the function name and arguments
+                String functionSignature = (String) editedData.get("function");
+                Map<String, Object> args = (Map<String, Object>) editedData.get("args");
+
+                // Re-encode the function call
+                String encodedFunction = ABIInputDecoder.encodeInput(abiJson, functionSignature, args);
+
+                // Update the "data" field in the JSON-RPC request
+                String requestBody = requestResponse.request().bodyToString();
+                Map<String, Object> jsonRequest = objectMapper.readValue(requestBody, new TypeReference<Map<String, Object>>() {});
+                Map<String, Object> callParams = (Map<String, Object>) ((List<?>) jsonRequest.get("params")).get(0);
+                callParams.put("data", encodedFunction);
+
+                // Update the request body
+                String updatedRequestBody = objectMapper.writeValueAsString(jsonRequest);
+                request = requestResponse.request().withBody(updatedRequestBody);
+            } catch (Exception e) {
+                logging.logToError("Error re-encoding function: " + e.getMessage());
+                // logToError stack trace
+                logging.logToError(e);
+                request = requestResponse.request();
+            }
         }
         else
         {
@@ -241,8 +273,10 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
                     if (abi.isPresent()) {
                         String inputData = callParams.get("data").asText();
 
+                        abiJson = abi.get(); // Store the ABI JSON for re-encoding
+
                         // Decode the input data using ABIInputDecoder
-                        Map<String, Object> decodedData = ABIInputDecoder.decodeInput(abi.get(), inputData);
+                        Map<String, Object> decodedData = ABIInputDecoder.decodeInput(abiJson, inputData);
 
                         // Create a LinkedHashMap to maintain order of elements
                         Map<String, Object> orderedOutput = new LinkedHashMap<>();

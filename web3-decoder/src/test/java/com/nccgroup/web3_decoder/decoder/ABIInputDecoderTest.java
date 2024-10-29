@@ -2,6 +2,7 @@
 package com.nccgroup.web3_decoder.decoder;
 
 import org.junit.jupiter.api.Test;
+import org.web3j.utils.Numeric;
 
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 
@@ -29,39 +30,71 @@ class ABIInputDecoderTest {
     }
 
     @Test
-    @DisplayName("Test decoding input for a simple function")
-    void testDecodeSimpleFunction() throws Exception {
+    @DisplayName("Test decoding and re-encoding input for a simple function")
+    void testDecodeAndReencodeSimpleFunction() throws Exception {
         String inputData = "0xec11c8230000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003728366532636234383530373665626335663566646637626536366164373530626565333835636637610461646472077265766572736500000000000000000000";
-
+    
+        // Decode the input data
         Map<String, Object> decoded = ABIInputDecoder.decodeInput(simpleAbiJson, inputData);
-
-        assertEquals("reverse(bytes)", decoded.get("function"));
-
+    
+        String functionSignature = (String) decoded.get("function");
+        // Verify the function name
+        assertEquals("reverse(bytes)", functionSignature);
+    
+        // Get the decoded arguments
         Map<String, Object> args = (Map<String, Object>) decoded.get("args");
-        byte[] reverseNameBytes = (byte[]) args.get("reverseName");
-
+    
+        // Get the hex string representation of the bytes
+        String reverseNameHex = (String) args.get("reverseName");
+    
+        // Convert the hex string back to a byte array for verification
+        byte[] reverseNameBytes = Numeric.hexStringToByteArray(reverseNameHex);
+    
         // Encode the byte[] to a base64 string
         String actualBase64 = Base64.getEncoder().encodeToString(reverseNameBytes);
-
+    
+        // Verify the decoded value matches the expected base64 string
         assertEquals("KDZlMmNiNDg1MDc2ZWJjNWY1ZmRmN2JlNjZhZDc1MGJlZTM4NWNmN2EEYWRkcgdyZXZlcnNlAA==", actualBase64);
-        //assertEquals(100L, ((Number) args.get("amount")).longValue());
+    
+        // Re-encode the function call using encodeInput
+        Map<String, Object> argsForEncoding = new HashMap<>();
+        argsForEncoding.put("reverseName", reverseNameHex); // Pass the hex string as is
+    
+        // Encode the input data
+        String reEncodedInputData = ABIInputDecoder.encodeInput(simpleAbiJson, functionSignature, argsForEncoding);
+    
+        // Verify that the re-encoded input data matches the original input data
+        assertEquals(inputData, reEncodedInputData);
     }
 
     @Test
-    @DisplayName("Test decoding input for a simple function")
-    void testDecodebalanceOfFunction() throws Exception {
+    @DisplayName("Test decoding and re-encoding input for balanceOf(address)")
+    void testDecodeAndReencodeBalanceOfFunction() throws Exception {
         final String abi = new String(Files.readAllBytes(Paths.get("src/test/resources/abi_0x3f382dbd960e3a9bbceae22651e88158d2791550.json")));
         String inputData = "0x70a082310000000000000000000000006e2cb485076ebc5f5fdf7be66ad750bee385cf7a";
-
+    
+        // Decode the input data
         Map<String, Object> decoded = ABIInputDecoder.decodeInput(abi, inputData);
-
-        assertEquals("balanceOf(address)", decoded.get("function"));
-
+    
+        String functionSignature = (String) decoded.get("function");
+        // Verify the function name
+        assertEquals("balanceOf(address)", functionSignature);
+    
+        // Get the decoded arguments
         Map<String, Object> args = (Map<String, Object>) decoded.get("args");
-        assertEquals(args.get("_owner"), "0x6e2cb485076ebc5f5fdf7be66ad750bee385cf7a"); 
-
-        //assertEquals(100L, ((Number) args.get("amount")).longValue());
+        assertEquals("0x6e2cb485076ebc5f5fdf7be66ad750bee385cf7a", args.get("_owner"));
+    
+        // Re-encode the function call using encodeInput
+        Map<String, Object> argsForEncoding = new HashMap<>();
+        argsForEncoding.put("_owner", args.get("_owner"));
+    
+        // Encode the input data
+        String reEncodedInputData = ABIInputDecoder.encodeInput(abi, functionSignature, argsForEncoding);
+    
+        // Verify that the re-encoded input data matches the original input data
+        assertEquals(inputData, reEncodedInputData);
     }
+    
 
     // @Test
     // @DisplayName("Test decoding input for a function with array parameters")
