@@ -10,7 +10,7 @@ public class Web3DataDecoder {
 
     private final ProxyDetector proxyDetector;
     private final AbiProvider abiProvider;
-    private String abiJson;
+    private String lastAbiJson;
 
     public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider) {
         this.proxyDetector = proxyDetector;
@@ -34,7 +34,7 @@ public class Web3DataDecoder {
             // Fetch the ABI for the implementation contract
             String abi = abiProvider.getAbi(implementationAddress);
             if (abi != null) {
-                abiJson = abi;
+                lastAbiJson = abi;
             } else {
                 throw new Exception("Failed to retrieve ABI for implementation contract at " + implementationAddress);
             }
@@ -42,17 +42,28 @@ public class Web3DataDecoder {
             // Fetch the ABI for the original contract
             String abi = abiProvider.getAbi(contractAddress);
             if (abi != null) {
-                abiJson = abi;
+                lastAbiJson = abi;
             } else {
                 throw new Exception("Failed to retrieve ABI for contract at " + contractAddress);
             }
         }
 
         // Use the ABIInputDecoder to decode the input data
-        return ABIInputDecoder.decodeInput(abiJson, inputData);
+        return ABIInputDecoder.decodeInput(lastAbiJson, inputData);
+    }
+
+    public Map<String, Object> decodeOutput(String functionSignature, String outputData) throws Exception {
+        if (lastAbiJson == null) {
+            throw new Exception("No ABI JSON available for decoding output.");
+        }
+        return ABIInputDecoder.decodeOutput(lastAbiJson, functionSignature, outputData);
     }
 
     public String getLastAbi() {
-        return abiJson;
+        return lastAbiJson;
+    }
+
+    public void setLastAbiJson(String abiJson) {
+        this.lastAbiJson = abiJson;
     }
 }

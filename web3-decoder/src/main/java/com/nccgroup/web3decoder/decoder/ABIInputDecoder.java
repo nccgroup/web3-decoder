@@ -555,6 +555,80 @@ public class ABIInputDecoder {
         throw new ClassNotFoundException("Struct " + solidityType + " not found.");
     }
 
+    /**
+     * Decodes the output data of a function call given the ABI JSON, function signature, and output data.
+     *
+     * @param abiJson           The ABI JSON string.
+     * @param functionSignature The function signature (e.g., "transfer(address,uint256)").
+     * @param outputData        The output data hex string (e.g., "0x...").
+     * @return A map containing the function name and decoded output values.
+     * @throws Exception If decoding fails.
+     */
+    public static Map<String, Object> decodeOutput(String abiJson, String functionSignature, String outputData) throws Exception {
+        ObjectMapper objectMapper = new ObjectMapper();
+        List<Map<String, Object>> abiList = objectMapper.readValue(abiJson, new TypeReference<List<Map<String, Object>>>() {});
+
+        // Find the function definition in the ABI by matching the function signature
+        Map<String, Object> functionDefinition = null;
+        for (Map<String, Object> abiEntry : abiList) {
+            if ("function".equals(abiEntry.get("type"))) {
+                // Build the function signature for this function
+                String abiFunctionSignature = buildMethodSignature(abiEntry);
+                if (functionSignature.equals(abiFunctionSignature)) {
+                    functionDefinition = abiEntry;
+                    break;
+                }
+            }
+        }
+
+        if (functionDefinition == null) {
+            throw new IllegalArgumentException("Function " + functionSignature + " not found in ABI.");
+        }
+
+        // Get output parameter types from ABI
+        List<org.web3j.abi.TypeReference<?>> outputParameters = getOutputParameterTypes(functionDefinition, abiList);
+
+        // Cast outputParameters to List<TypeReference<Type>>
+        @SuppressWarnings("unchecked")
+        List<org.web3j.abi.TypeReference<Type>> typeReferences = (List<org.web3j.abi.TypeReference<Type>>)(List<?>) outputParameters;
+
+        // Decode the output data
+        List<Type> decodedOutput = FunctionReturnDecoder.decode(outputData, typeReferences);
+
+        // Create the output in the desired format
+        Map<String, Object> output = new LinkedHashMap<>();
+
+        // Get the output parameter names and create the "output" field
+        Map<String, Object> outputValues = new LinkedHashMap<>();
+        List<Map<String, Object>> outputs = (List<Map<String, Object>>) functionDefinition.get("outputs");
+        for (int i = 0; i < outputs.size(); i++) {
+            String name = (String) outputs.get(i).get("name");
+            if (name == null || name.isEmpty()) {
+                name = "output" + i; // Assign a default name if not provided
+            }
+            Object value = extractValue(decodedOutput.get(i));
+            outputValues.put(name, value);
+        }
+
+        output.put("function", functionSignature);
+        output.put("output", outputValues);
+        return output;
+    }
+
+    // Method to get output parameter types from ABI
+    private static List<org.web3j.abi.TypeReference<?>> getOutputParameterTypes(Map<String, Object> functionDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        List<org.web3j.abi.TypeReference<?>> parameterTypes = new ArrayList<>();
+        List<Map<String, Object>> outputs = (List<Map<String, Object>>) functionDefinition.get("outputs");
+
+        for (Map<String, Object> output : outputs) {
+            String type = (String) output.get("type");
+            org.web3j.abi.TypeReference<?> typeReference = getTypeReference(type, abiList);
+            parameterTypes.add(typeReference);
+        }
+
+        return parameterTypes;
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length != 2 && args.length != 3) {
             System.out.println("Usage for decoding: ABIInputDecoder <ABI file path> <input data hex string>");
