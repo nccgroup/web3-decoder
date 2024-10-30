@@ -6,7 +6,6 @@ import burp.api.montoya.logging.Logging;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -54,18 +53,18 @@ public class CachedAbis {
      * @param contractAddress The contract address.
      * @return An Optional containing the ABI if present, otherwise empty.
      */
-    public Optional<String> getAbi(int chainId, String contractAddress) {
+    public String getAbi(int chainId, String contractAddress) {
         String key = generateCacheKey(chainId, contractAddress);
         PersistedObject abiObject = cachedAbisPO.getChildObject(key);
         if (abiObject != null) {
             String abi = abiObject.getString("abi");
             if (abi != null && !abi.isEmpty()) {
                 logging.logToOutput("Retrieved ABI from cache for key: " + key);
-                return Optional.of(abi);
+                return abi;
             }
         }
-        logging.logToOutput("ABI not found in cache for key: " + key);
-        return Optional.empty();
+        //logging.logToOutput("ABI not found in cache for key: " + key);
+        return null;
     }
 
     /**

@@ -1,0 +1,48 @@
+package com.nccgroup.web3decoder.abi;
+
+import com.nccgroup.web3decoder.persistence.CachedAbis;
+import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.logging.Logging;
+
+/*
+ * CachingAbiProvider is an implementation of AbiProvider that fetches the ABI from the cache if available,
+ * using both EtherscanAbiProvider and CachedAbiProvider.
+ */
+public class AbiProvider implements IAbiProvider {
+
+    private final IAbiProvider cachedAbiProvider;
+    private final IAbiProvider etherscanAbiProvider;
+    private final CachedAbis cachedAbis;
+    private final int chainId;
+    private final Logging logging;
+
+    public AbiProvider(MontoyaApi api, int chainId, String blockExplorer, String apiKey) {
+        this.cachedAbis = new CachedAbis(api);
+        this.chainId = chainId;
+        this.logging = api.logging();
+        this.cachedAbiProvider = new CachedAbiProvider(api, chainId);
+        this.etherscanAbiProvider = new EtherscanAbiProvider(api, blockExplorer, apiKey);
+    }
+
+    @Override
+    public String getAbi(String contractAddress) throws Exception {
+        // First, try to get the ABI from the cache
+        String cachedAbi = cachedAbiProvider.getAbi(contractAddress);
+        if (cachedAbi != null) {
+            //logging.logToOutput("ABI retrieved from cache for contract: " + contractAddress);
+            return cachedAbi;
+        }
+
+        // If not cached, fetch ABI from Etherscan
+        String etherscanAbi = etherscanAbiProvider.getAbi(contractAddress);
+        if (etherscanAbi != null) {;
+            // Save ABI to cache for future use
+            cachedAbis.saveAbi(chainId, contractAddress, etherscanAbi);
+            logging.logToOutput("ABI fetched from Etherscan and cached for contract: " + contractAddress);
+            return etherscanAbi;
+        } else {
+            logging.logToOutput("ABI not found for contract: " + contractAddress);
+            return null;
+        }
+    }
+}

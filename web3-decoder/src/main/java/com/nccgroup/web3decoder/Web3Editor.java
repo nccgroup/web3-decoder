@@ -2,18 +2,13 @@ package com.nccgroup.web3decoder;
 
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.HttpRequestResponse;
-import burp.api.montoya.http.message.params.HttpParameter;
-import burp.api.montoya.http.message.params.HttpParameterType;
-import burp.api.montoya.http.message.params.ParsedHttpParameter;
 import burp.api.montoya.http.message.requests.HttpRequest;
-import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.ui.Selection;
 import burp.api.montoya.ui.editor.EditorOptions;
 import burp.api.montoya.ui.editor.RawEditor;
 import burp.api.montoya.ui.editor.extension.EditorCreationContext;
 import burp.api.montoya.ui.editor.extension.EditorMode;
 import burp.api.montoya.ui.editor.extension.ExtensionProvidedHttpRequestEditor;
-import burp.api.montoya.utilities.Base64EncodingOptions;
 import burp.api.montoya.utilities.Base64Utils;
 import burp.api.montoya.utilities.URLUtils;
 import burp.api.montoya.logging.Logging;
@@ -21,28 +16,23 @@ import burp.api.montoya.logging.Logging;
 import java.awt.*;
 import java.util.Map;
 import java.util.LinkedHashMap;
-import java.util.Optional;
-import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
-
 
 import javax.swing.SwingWorker;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
-import com.nccgroup.web3decoder.etherscan.EtherscanAPI;
+import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
+import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
 import static burp.api.montoya.core.ByteArray.byteArray;
 import com.fasterxml.jackson.core.type.TypeReference;
 
-
-import org.web3j.utils.Numeric;
-
-
-class Web3Editor implements ExtensionProvidedHttpRequestEditor
+public class Web3Editor implements ExtensionProvidedHttpRequestEditor
 {
     private final RawEditor requestEditor;
     private final Base64Utils base64Utils;
@@ -54,11 +44,10 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
     // Thread-safe cache to store URL -> chainId mappings
     private static final Map<String, Integer> chainIdCache = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper; // Jackson ObjectMapper
-    private ParsedHttpParameter parsedHttpParameter;
     private String abiJson; // Store the ABI JSON
+    private final Web3DataDecoder web3DataDecoder; // Instance of Web3DataDecoder
 
-
-    Web3Editor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext)
+    public Web3Editor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext)
     {
         this.api = api;
         this.config = config;
@@ -74,6 +63,9 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
         else {
             requestEditor = api.userInterface().createRawEditor();
         }
+
+        // Initialize Web3DataDecoder with dummy values; will be updated later
+        this.web3DataDecoder = null;
     }
 
     @Override
@@ -101,7 +93,7 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
                 // Update the "data" field in the JSON-RPC request
                 String requestBody = requestResponse.request().bodyToString();
                 Map<String, Object> jsonRequest = objectMapper.readValue(requestBody, new TypeReference<Map<String, Object>>() {});
-                Map<String, Object> callParams = (Map<String, Object>) ((List<?>) jsonRequest.get("params")).get(0);
+                Map<String, Object> callParams = (Map<String, Object>) ((java.util.List<?>) jsonRequest.get("params")).get(0);
                 callParams.put("data", encodedFunction);
 
                 // Update the request body
@@ -146,12 +138,93 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
                 JsonNode callParams = params.get(0);
                 if (callParams.has("to")) {
                     String contractAddress = callParams.get("to").asText();
+                    String inputData = callParams.has("data") ? callParams.get("data").asText() : null;
 
-                    // Fetch the ABI and decode the function call using the ABI
-                    getChainAndDecodeFunctionFromAbiAsync(requestResponse, contractAddress, callParams);
+                    if (inputData != null && !inputData.isEmpty()) {
+                        // Fetch the chain ID and then decode the input data
+                        getChainAndDecodeInputAsync(requestResponse, contractAddress, inputData);
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Asynchronously gets the chain ID with json-rpc call to the same host and then calls decodeInputAsync.
+     */
+    private void getChainAndDecodeInputAsync(HttpRequestResponse requestResponse, String contractAddress, String inputData) {
+        new SwingWorker<Integer, Void>() {
+            @Override
+            protected Integer doInBackground() throws Exception {
+                return getChainIdFromEndpoint(requestResponse);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    int chainId = get();
+                    if (chainId != -1) {
+                        // Proceed to decode the input data
+                        decodeInputAsync(chainId, contractAddress, inputData, requestResponse.request().url());
+                    } else {
+                        logging.logToError("Error fetching chain ID");
+                    }
+                } catch (Exception e) {
+                    logging.logToError("Error fetching chain ID: " + e.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /**
+     * Asynchronously decodes the input data using Web3DataDecoder.
+     */
+    private void decodeInputAsync(int chainId, String contractAddress, String inputData, String rpcUrl) {
+        new SwingWorker<Map<String, Object>, Void>() {
+
+            @Override
+            protected Map<String, Object> doInBackground() throws Exception {
+                // Get the chain info
+                ChainInfo chainInfo = config.getChain(chainId);
+
+                // Initialize the AbiProvider
+                AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(), chainInfo.getExplorerAPIKey());
+
+                // Initialize the ProxyDetector
+                ProxyDetector proxyDetector = new ProxyDetector(api, rpcUrl);
+
+                // Initialize the Web3DataDecoder
+                Web3DataDecoder web3DataDecoder = new Web3DataDecoder(proxyDetector, abiProvider);
+
+                // Decode the input data
+                Map<String, Object> decodedData = web3DataDecoder.decodeInput(contractAddress, inputData);
+
+                // Store the ABI JSON for re-encoding
+                abiJson = web3DataDecoder.getLastAbi();
+
+                return decodedData;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Map<String, Object> decodedData = get();
+
+                    // Create a LinkedHashMap to maintain order of elements
+                    Map<String, Object> orderedOutput = new LinkedHashMap<>();
+                    orderedOutput.put("to", contractAddress); // Add 'to' first
+                    orderedOutput.put("function", decodedData.get("function")); // Add 'function'
+                    orderedOutput.put("args", decodedData.get("args")); // Add 'args'
+
+                    // Convert the result to JSON and display it
+                    String jsonOutput = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(orderedOutput);
+                    requestEditor.setContents(byteArray(jsonOutput.getBytes()));
+                } catch (Exception e) {
+                    logging.logToError("Error decoding input data: " + e.getMessage());
+                    requestEditor.setContents(byteArray(("Error decoding input data for contract: " + contractAddress).getBytes()));
+                }
+            }
+        }.execute();
     }
 
     /**
@@ -171,7 +244,6 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
         // Check if the chainId for this URL is already cached
         if (chainIdCache.containsKey(url)) {
             int cachedChainId = chainIdCache.get(url);
-            //logging.logToOutput("Retrieved Chain ID from cache for URL: " + url + " -> Chain ID: " + cachedChainId);
             return cachedChainId;
         }
 
@@ -187,12 +259,12 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
             return -1;
         }
 
-        HttpResponse chainResponse = chainRequestResponse.response();
+        String responseBody = chainRequestResponse.response().bodyToString();
 
         // Parse the JSON response
         JsonNode jsonResponse;
         try {
-            jsonResponse = objectMapper.readTree(chainResponse.bodyToString());
+            jsonResponse = objectMapper.readTree(responseBody);
         } catch (Exception e) {
             logging.logToError("Invalid JSON-RPC response for URL " + url + ": " + e.getMessage());
             return -1;
@@ -209,95 +281,16 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
                 int chainId = Integer.parseInt(hexChainId.substring(2), 16); // Convert hex to decimal
                 // Store the chainId in the cache
                 chainIdCache.put(url, chainId);
-                logging.logToOutput("Cached Chain ID for URL: " + url + " -> Chain ID: " + chainId);
                 return chainId;
             } catch (NumberFormatException | StringIndexOutOfBoundsException ex) {
                 logging.logToError("Error parsing chain ID for URL " + url + ": " + ex.getMessage());
                 return -1;
             }
         } else {
-            logging.logToError("Chain ID not found in response for URL " + url + ": " + chainResponse.bodyToString());
+            logging.logToError("Chain ID not found in response for URL " + url + ": " + responseBody);
             return -1;
         }
     }
- 
-    // Asynchronously gets the chain ID with json-rpc call to the same host and then call decodeFunctionFromAbiAsync
-    private void getChainAndDecodeFunctionFromAbiAsync(HttpRequestResponse requestResponse, String contractAddress, JsonNode callParams) {
-        new SwingWorker<Integer, Void>() {
-            @Override
-            protected Integer doInBackground() throws Exception {
-                return getChainIdFromEndpoint(requestResponse);
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    int chainId = get();
-                    if (chainId != -1) {
-                        // Fetch the ABI and decode the function call using the ABI
-                        decodeFunctionFromAbiAsync(chainId, contractAddress, callParams);
-                    } else {
-                        logging.logToError("Error fetching chain ID");
-                    }
-                } catch (Exception e) {
-                    logging.logToError("Error fetching chain ID: " + e.getMessage());
-                }
-            }
-        }.execute();
-    }
-
-    // Asynchronous ABI fetch and function decode
-    private void decodeFunctionFromAbiAsync(int chainId, String contractAddress, JsonNode callParams) {
-
-        // TODO: Get the chain ID with a json-rpc call
-
-        ChainInfo chainInfo = config.getChain(chainId);
-
-        EtherscanAPI etherscanApi = new EtherscanAPI(api, 
-                                                     chainId, 
-                                                     chainInfo.getExplorer(),
-                                                     chainInfo.getExplorerAPIKey()); 
-        new SwingWorker<Optional<String>, Void>() {
-
-            @Override
-            protected Optional<String> doInBackground() throws Exception {
-                // Fetch ABI in the background
-                return etherscanApi.getAbi(contractAddress);
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    // Once the ABI is fetched, decode the function call
-                    Optional<String> abi = get();
-                    if (abi.isPresent()) {
-                        String inputData = callParams.get("data").asText();
-
-                        abiJson = abi.get(); // Store the ABI JSON for re-encoding
-
-                        // Decode the input data using ABIInputDecoder
-                        Map<String, Object> decodedData = ABIInputDecoder.decodeInput(abiJson, inputData);
-
-                        // Create a LinkedHashMap to maintain order of elements
-                        Map<String, Object> orderedOutput = new LinkedHashMap<>();
-                        orderedOutput.put("to", contractAddress); // Add 'to' first
-                        orderedOutput.put("function", decodedData.get("function")); // Add 'function'
-                        orderedOutput.put("args", decodedData.get("args")); // Add 'args'
-
-                        // Convert the result to JSON and print it
-                        String jsonOutput = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(orderedOutput);
-                        requestEditor.setContents(byteArray(jsonOutput.getBytes()));
-                    } else {
-                        requestEditor.setContents(byteArray(("ABI not found for contract: " + contractAddress).getBytes()));
-                    }
-                } catch (Exception e) {
-                    logging.logToError("Error fetching or decoding ABI: " + e.getMessage());
-                    requestEditor.setContents(byteArray(("Error decoding ABI for contract: " + contractAddress).getBytes()));
-                }
-            }
-        }.execute();
-    }
-
 
     @Override
     public boolean isEnabledFor(HttpRequestResponse requestResponse)
@@ -305,8 +298,8 @@ class Web3Editor implements ExtensionProvidedHttpRequestEditor
         HttpRequest request = requestResponse.request();
 
         // Check if the body contains typical JSON-RPC fields
-        boolean isJsonRpc = request.hasParameter("jsonrpc", HttpParameterType.JSON)
-                            && request.hasParameter("method", HttpParameterType.JSON);
+        boolean isJsonRpc = request.bodyToString().contains("\"jsonrpc\"")
+                && request.bodyToString().contains("\"method\"");
 
         return isJsonRpc;
     }

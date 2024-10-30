@@ -1,7 +1,7 @@
 // File: CachedAbisListPanel.java
 package com.nccgroup.web3decoder.ui;
 
-import com.nccgroup.web3decoder.etherscan.EtherscanAPI;
+import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.persistence.CachedAbis;
 import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Optional;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.event.ListSelectionEvent;
-import javax.swing.SwingWorker;
 
 /**
  * A JPanel containing the Cached ABIs JTable and "Add Cached ABI" and "Remove ABI" buttons.
@@ -259,15 +258,15 @@ public class CachedAbisListPanel extends JPanel implements AbiEditorPanel.AbiSav
                     api.logging().logToOutput("Manually cached ABI for contract: " + contractAddress + " on chain ID: " + chainId + ".");
                 } else {
                     // No ABI provided; fetch from Etherscan
-                    // Initialize EtherscanAPI with chain-specific details
-                    EtherscanAPI etherscanAPI = new EtherscanAPI(api, chainId, chain.getExplorer(), chain.getExplorerAPIKey());
-
+                    AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), chain.getExplorerAPIKey());
+                    
                     // Create a SwingWorker to fetch and cache the ABI asynchronously
                     SwingWorker<Optional<String>, Void> worker = new SwingWorker<Optional<String>, Void>() {
                         @Override
                         protected Optional<String> doInBackground() throws Exception {
                             // Fetch the ABI using EtherscanAPI
-                            return etherscanAPI.getAbi(contractAddress);
+                            String abi = abiProvider.getAbi(contractAddress);
+                            return Optional.ofNullable(abi);
                         }
 
                         @Override
@@ -275,8 +274,8 @@ public class CachedAbisListPanel extends JPanel implements AbiEditorPanel.AbiSav
                             try {
                                 Optional<String> abiOptional = get();
                                 if (abiOptional.isPresent()) {
-                                    // Cache the ABI
-                                    cachedAbis.saveAbi(chainId, contractAddress, abiOptional.get());
+                                    // No need to cache the ABI. the abiProvider caches it for us
+                                    //cachedAbis.saveAbi(chainId, contractAddress, abiOptional.get());
 
                                     // Reload the cached ABIs table
                                     loadData();
@@ -340,10 +339,10 @@ public class CachedAbisListPanel extends JPanel implements AbiEditorPanel.AbiSav
         }
 
         try {
-            Optional<String> abiOptional = cachedAbis.getAbi(entry.getChainId(), entry.getContractAddress());
-            if (abiOptional.isPresent()) {
+            String cachedAbi = cachedAbis.getAbi(entry.getChainId(), entry.getContractAddress());
+            if (cachedAbi != null) {
                 if (abiSelectionListener != null) {
-                    abiSelectionListener.onAbiSelected(entry.getChainId(), entry.getContractAddress(), abiOptional.get());
+                    abiSelectionListener.onAbiSelected(entry.getChainId(), entry.getContractAddress(), cachedAbi);
                 }
             } else {
                 if (abiSelectionListener != null) {
