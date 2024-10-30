@@ -34,7 +34,8 @@ public class ProxyDetector {
     public String getImplementationAddress(String contractAddress) {
         // First, check if the implementation address is already cached
         if (implementationCache.containsKey(contractAddress)) {
-            return implementationCache.get(contractAddress);
+            String cachedAddress = implementationCache.get(contractAddress);
+            return cachedAddress.equals("0x0") ? null : cachedAddress;
         }
 
         // If not cached, proceed with detectors
@@ -43,7 +44,6 @@ public class ProxyDetector {
                 String implementationAddress = detector.getImplementationAddress(contractAddress);
                 if (implementationAddress != null && !implementationAddress.matches("0x0*")) {
                     // Cache the implementation address
-                    api.logging().logToOutput("Implementation address for Proxy contract " + contractAddress + ": " + implementationAddress);
                     implementationCache.put(contractAddress, implementationAddress);
                     return implementationAddress;
                 }
@@ -55,7 +55,7 @@ public class ProxyDetector {
         }
 
         // Cache the result (null) to avoid future attempts
-        implementationCache.put(contractAddress, null);
+        implementationCache.put(contractAddress, "0x0");
 
         // Return null if no implementation address found
         return null;

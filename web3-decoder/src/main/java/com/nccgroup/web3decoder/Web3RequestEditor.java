@@ -29,13 +29,15 @@ import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
+// Import RequestContextStore
+import com.nccgroup.web3decoder.RequestContextStore;
+
 import static burp.api.montoya.core.ByteArray.byteArray;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
 {
     private final RawEditor requestEditor;
-    private final RawEditor responseEditor;
     private final Base64Utils base64Utils;
     private final URLUtils urlUtils;
     private HttpRequestResponse requestResponse;
@@ -46,7 +48,8 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
     private static final Map<String, Integer> chainIdCache = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper; // Jackson ObjectMapper
     private String abiJson; // Store the ABI JSON
-    private final Web3DataDecoder web3DataDecoder; // Instance of Web3DataDecoder
+    private String functionSignature; // Store the function signature
+    private Web3DataDecoder web3DataDecoder; // Instance of Web3DataDecoder
 
     public Web3RequestEditor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext)
     {
@@ -56,20 +59,16 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
         base64Utils = api.utilities().base64Utils();
         urlUtils = api.utilities().urlUtils();
         objectMapper = new ObjectMapper(); // Initialize Jackson ObjectMapper
-        
 
         if (creationContext.editorMode() == EditorMode.READ_ONLY)
         {
             requestEditor = api.userInterface().createRawEditor(EditorOptions.READ_ONLY);
-            responseEditor = api.userInterface().createRawEditor(EditorOptions.READ_ONLY);
-
         }
         else {
             requestEditor = api.userInterface().createRawEditor();
-            responseEditor = api.userInterface().createRawEditor();
         }
 
-        // will be updated later
+        // Initialize Web3DataDecoder as null; will be instantiated later
         this.web3DataDecoder = null;
     }
 
@@ -85,7 +84,6 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
                 String editedContent = new String(requestEditor.getContents().getBytes()).trim();
 
                 // Parse the edited JSON content
-                ObjectMapper objectMapper = new ObjectMapper();
                 Map<String, Object> editedData = objectMapper.readValue(editedContent, new TypeReference<Map<String, Object>>() {});
 
                 // Extract the function name and arguments
@@ -106,7 +104,6 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
                 request = requestResponse.request().withBody(updatedRequestBody);
             } catch (Exception e) {
                 logging.logToError("Error re-encoding function: " + e.getMessage());
-                // logToError stack trace
                 logging.logToError(e);
                 request = requestResponse.request();
             }
@@ -155,7 +152,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
     }
 
     /**
-     * Asynchronously gets the chain ID with json-rpc call to the same host and then calls decodeInputAsync.
+     * Asynchronously gets the chain ID with JSON-RPC call to the same host and then calls decodeInputAsync.
      */
     private void getChainAndDecodeInputAsync(HttpRequestResponse requestResponse, String contractAddress, String inputData) {
         new SwingWorker<Integer, Void>() {
@@ -198,14 +195,20 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
                 // Initialize the ProxyDetector
                 ProxyDetector proxyDetector = new ProxyDetector(api, rpcUrl);
 
+                logging.logToOutput("1. Decoding input data for contract: " + contractAddress);
                 // Initialize the Web3DataDecoder
-                Web3DataDecoder web3DataDecoder = new Web3DataDecoder(proxyDetector, abiProvider);
+                web3DataDecoder = new Web3DataDecoder(proxyDetector, abiProvider, logging);
+                logging.logToOutput("2. Decoding input data for contract: " + contractAddress);
 
                 // Decode the input data
                 Map<String, Object> decodedData = web3DataDecoder.decodeInput(contractAddress, inputData);
-                logging.logToOutput(rpcUrl + " - Decoded input data for contract: " + contractAddress + ": decodedData: " + decodedData.toString());
+                logging.logToOutput("3. DecodedData: " + decodedData);
+
                 // Store the ABI JSON for re-encoding
                 abiJson = web3DataDecoder.getLastAbi();
+
+                // Store the function signature
+                functionSignature = (String) decodedData.get("function");
 
                 return decodedData;
             }
@@ -213,9 +216,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
             @Override
             protected void done() {
                 try {
-                    logging.logToOutput("Decoding input data for contract: " + contractAddress);
                     Map<String, Object> decodedData = get();
-                    logging.logToOutput("Decoded input data for contract: " + contractAddress + ": decodedData: " + decodedData.toString());
 
                     // Create a LinkedHashMap to maintain order of elements
                     Map<String, Object> orderedOutput = new LinkedHashMap<>();
@@ -226,14 +227,27 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
                     // Convert the result to JSON and display it
                     String jsonOutput = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(orderedOutput);
                     requestEditor.setContents(byteArray(jsonOutput.getBytes()));
+
+                    // Generate a request key and store function signature and abiJson
+                    String requestKey = generateRequestKey(requestResponse.request());
+                    RequestContextStore.storeFunctionSignature(requestKey, functionSignature);
+                    RequestContextStore.storeAbiJson(requestKey, abiJson);
+
                 } catch (Exception e) {
                     logging.logToError("Error decoding input data: " + e.getMessage());
-                    // logToError stack trace
-                    logging.logToError(e);
                     requestEditor.setContents(byteArray(("Error decoding input data for contract: " + contractAddress).getBytes()));
                 }
             }
         }.execute();
+    }
+
+    /**
+     * Generates a unique key for the request based on its URL and body.
+     */
+    private String generateRequestKey(HttpRequest request) {
+        // Use the request's URL and body to generate a key
+        String keyData = request.url() + request.bodyToString();
+        return Integer.toString(keyData.hashCode());
     }
 
     /**
@@ -316,7 +330,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
     @Override
     public String caption()
     {
-        return "Web3";
+        return "Web3 Request";
     }
 
     @Override
@@ -328,7 +342,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
     @Override
     public Selection selectedData()
     {
-        return requestEditor.selection().isPresent() ? requestEditor.selection().get() : null;
+        return requestEditor.selection().orElse(null);
     }
 
     @Override

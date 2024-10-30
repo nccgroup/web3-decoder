@@ -4,6 +4,8 @@ package com.nccgroup.web3decoder.decoder;
 import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
+import burp.api.montoya.logging.Logging;
+
 import java.util.Map;
 
 public class Web3DataDecoder {
@@ -11,10 +13,12 @@ public class Web3DataDecoder {
     private final ProxyDetector proxyDetector;
     private final AbiProvider abiProvider;
     private String lastAbiJson;
+    private final Logging logging;
 
-    public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider) {
+    public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider, Logging logging) {
         this.proxyDetector = proxyDetector;
         this.abiProvider = abiProvider;
+        this.logging = logging;
     }
 
     /**
@@ -27,10 +31,18 @@ public class Web3DataDecoder {
      * @throws Exception If an error occurs during decoding.
      */
     public Map<String, Object> decodeInput(String contractAddress, String inputData) throws Exception {
+        // print
         // Attempt to get the implementation address via ProxyDetector
-        String implementationAddress = proxyDetector.getImplementationAddress(contractAddress);
+        String implementationAddress = null;
+        try {
+            implementationAddress = proxyDetector.getImplementationAddress(contractAddress);
+        } catch (Exception e) {
+            logging.logToError(e);
+        }
+        logging.logToOutput("contractAddress: " + contractAddress + ", implementationAddress: " + implementationAddress);
 
         if (implementationAddress != null) {
+            
             // Fetch the ABI for the implementation contract
             String abi = abiProvider.getAbi(implementationAddress);
             if (abi != null) {

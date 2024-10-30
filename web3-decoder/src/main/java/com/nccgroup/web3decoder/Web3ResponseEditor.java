@@ -57,7 +57,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
         abiJson = RequestContextStore.getAbiJson(requestKey);
 
         if (functionSignature != null && abiJson != null) {
-            web3DataDecoder = new Web3DataDecoder(null, null); // No need for ProxyDetector and AbiProvider here
+            web3DataDecoder = new Web3DataDecoder(null, null, logging); // No need for ProxyDetector and AbiProvider here
             web3DataDecoder.setLastAbiJson(abiJson); // Set the ABI JSON
 
             // Proceed to decode the response
