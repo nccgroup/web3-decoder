@@ -18,7 +18,9 @@ public class Web3DecoderExtension implements BurpExtension
         this.config = new ExtensionConfig(api);
 
         api.extension().setName("Web3 Decoder");
-        api.userInterface().registerHttpRequestEditorProvider(new Web3EditorTabProvider(api, config));
+        Web3EditorTabProvider web3EditorTabProvider = new Web3EditorTabProvider(api, config);
+        api.userInterface().registerHttpRequestEditorProvider(web3EditorTabProvider);
+        api.userInterface().registerHttpResponseEditorProvider(web3EditorTabProvider);
         initializeUI();
     }
 

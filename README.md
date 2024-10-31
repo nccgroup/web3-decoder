@@ -17,17 +17,17 @@ The extension caches the downloaded ABIs from the block explorers like etherscan
 ## Features and TODOs
 
 - [x] Burp EditorTab added to compatible Requests
-- [ ] Burp EditorTab added to compatible Responses
+- [x] Burp EditorTab added to compatible Responses
 - [x] Decode of `eth_call` JSON-RPC calls
-- [ ] Decode of `eth_sendRawTransaction` JSON-RPC calls (and their inner functions)
-- [ ] Decode of response results from `eth_call`
+- [x] Decode of response results from `eth_call`
 - [x] Support for re-encoding of `eth_call` decoded functions
 - [x] Automatic download of the smart contract ABI called from etherscan APIs (if the contract is verified)
 - [x] Decode of function inputs that uses "Delegate Proxy" contracts
   - [x] ERC1967
-- [ ] Decode of function inputs called via "Multicall" contracts
 - [x] Manual addition of contract ABIs for contracts that are not verified in etherscan through Burp's interface
 - [x] Support for EVM compatible networks (Polygon, Arbitrum, Fantom, BSC, etc.)
+- [ ] Decode of function inputs called via "Multicall" contracts
+- [ ] Decode of `eth_sendRawTransaction` JSON-RPC calls (and their inner functions)
 - [ ] Support for re-signing a modified decoded rawTransaction (requires input of privateKey)
 
 ## Chains Supported so far

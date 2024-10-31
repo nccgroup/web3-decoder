@@ -9,8 +9,6 @@ import burp.api.montoya.ui.editor.RawEditor;
 import burp.api.montoya.ui.editor.extension.EditorCreationContext;
 import burp.api.montoya.ui.editor.extension.EditorMode;
 import burp.api.montoya.ui.editor.extension.ExtensionProvidedHttpRequestEditor;
-import burp.api.montoya.utilities.Base64Utils;
-import burp.api.montoya.utilities.URLUtils;
 import burp.api.montoya.logging.Logging;
 
 import java.awt.*;
@@ -29,17 +27,12 @@ import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
-// Import RequestContextStore
-import com.nccgroup.web3decoder.RequestContextStore;
-
 import static burp.api.montoya.core.ByteArray.byteArray;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
 {
     private final RawEditor requestEditor;
-    private final Base64Utils base64Utils;
-    private final URLUtils urlUtils;
     private HttpRequestResponse requestResponse;
     private final MontoyaApi api;
     private final ExtensionConfig config;
@@ -56,8 +49,6 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
         this.api = api;
         this.config = config;
         this.logging = api.logging();
-        base64Utils = api.utilities().base64Utils();
-        urlUtils = api.utilities().urlUtils();
         objectMapper = new ObjectMapper(); // Initialize Jackson ObjectMapper
 
         if (creationContext.editorMode() == EditorMode.READ_ONLY)
@@ -195,14 +186,11 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor
                 // Initialize the ProxyDetector
                 ProxyDetector proxyDetector = new ProxyDetector(api, rpcUrl);
 
-                logging.logToOutput("1. Decoding input data for contract: " + contractAddress);
                 // Initialize the Web3DataDecoder
                 web3DataDecoder = new Web3DataDecoder(proxyDetector, abiProvider, logging);
-                logging.logToOutput("2. Decoding input data for contract: " + contractAddress);
 
                 // Decode the input data
                 Map<String, Object> decodedData = web3DataDecoder.decodeInput(contractAddress, inputData);
-                logging.logToOutput("3. DecodedData: " + decodedData);
 
                 // Store the ABI JSON for re-encoding
                 abiJson = web3DataDecoder.getLastAbi();

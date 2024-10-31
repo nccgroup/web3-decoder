@@ -31,15 +31,8 @@ public class Web3DataDecoder {
      * @throws Exception If an error occurs during decoding.
      */
     public Map<String, Object> decodeInput(String contractAddress, String inputData) throws Exception {
-        // print
         // Attempt to get the implementation address via ProxyDetector
-        String implementationAddress = null;
-        try {
-            implementationAddress = proxyDetector.getImplementationAddress(contractAddress);
-        } catch (Exception e) {
-            logging.logToError(e);
-        }
-        logging.logToOutput("contractAddress: " + contractAddress + ", implementationAddress: " + implementationAddress);
+        String implementationAddress = proxyDetector.getImplementationAddress(contractAddress);
 
         if (implementationAddress != null) {
             

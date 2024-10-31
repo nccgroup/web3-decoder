@@ -105,13 +105,20 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     public boolean isEnabledFor(HttpRequestResponse requestResponse) {
         // Determine if this editor should be enabled for the given response
         // Enable if the response has a "result" field and if the functionSignature and abiJson are available
+        // HttpResponse response = requestResponse.response();
+
+        // // Check if the body contains typical JSON-RPC fields
+        // boolean isJsonRpc = response.bodyToString().contains("\"result\"");
+
+        // return isJsonRpc;
+
         String requestKey = generateRequestKey(requestResponse.request());
         functionSignature = RequestContextStore.getFunctionSignature(requestKey);
         abiJson = RequestContextStore.getAbiJson(requestKey);
 
-        if (functionSignature == null /*|| abiJson == null*/) {
-            return false;
-        }
+        // if (functionSignature == null || abiJson == null) {
+        //     return false;
+        // }
 
         try {
             String responseBody = requestResponse.response().bodyToString();
