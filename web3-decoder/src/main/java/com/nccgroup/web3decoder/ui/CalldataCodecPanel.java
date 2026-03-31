@@ -243,7 +243,7 @@ public class CalldataCodecPanel extends JPanel {
         Map<String, Object> decodedData;
         String abiUsed = null;
         if (!input.rpcUrl.isEmpty() && chain != null) {
-            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), chain.getExplorerAPIKey());
+            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
             Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider);
             decodedData = decoder.decodeInput(input.contractAddress, calldata);
@@ -316,7 +316,7 @@ public class CalldataCodecPanel extends JPanel {
         validateCalldata(callData);
 
         if (!input.rpcUrl.isEmpty() && chain != null) {
-            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), chain.getExplorerAPIKey());
+            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
             Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider);
             return decoder.decodeInput(normalizedTarget, callData);
@@ -347,7 +347,7 @@ public class CalldataCodecPanel extends JPanel {
             throw new IllegalArgumentException("Chain ID " + chainId + " is not configured; explorer fallback is unavailable.");
         }
 
-        AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), chain.getExplorerAPIKey());
+        AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
         String explorerAbi = abiProvider.getAbi(contractAddressInput);
         if (explorerAbi == null || explorerAbi.isBlank()) {
             throw new IllegalArgumentException("ABI not found for contract " + contractAddressInput + " on chain ID " + chainId + ".");

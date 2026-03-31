@@ -10,6 +10,8 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumn;
 import java.awt.*;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
@@ -35,8 +37,11 @@ public class ChainsListPanel extends JPanel {
     private final ChainsTableModel tableModel;
     private final JTable table;
     private JButton addChainButton;
+    private JButton editChainButton;
     private JButton removeChainButton;
     private JButton editApiKeyButton;
+    private JPasswordField sharedApiKeyField;
+    private JLabel sharedApiKeyStatusLabel;
     private JScrollPane scrollPane;
 
     /**
@@ -62,8 +67,8 @@ public class ChainsListPanel extends JPanel {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 
         // Define column names and indices
-        // Columns: Chain ID, Name, Explorer, API Key Status
-        String[] columnNames = {"Chain ID", "Name", "Explorer", "API Key Status"};
+        // Columns: Chain ID, Name, Explorer, Mode, API Key
+        String[] columnNames = {"Chain ID", "Name", "Explorer", "Mode", "API Key"};
         tableModel.setColumnNames(columnNames);
 
         // Set table properties
@@ -83,7 +88,10 @@ public class ChainsListPanel extends JPanel {
         TableColumn explorerColumn = table.getColumnModel().getColumn(2);
         explorerColumn.setPreferredWidth(200);
 
-        TableColumn apiKeyStatusColumn = table.getColumnModel().getColumn(3); // API Key Status column
+        TableColumn modeColumn = table.getColumnModel().getColumn(3);
+        modeColumn.setPreferredWidth(120);
+
+        TableColumn apiKeyStatusColumn = table.getColumnModel().getColumn(4); // API Key column
         apiKeyStatusColumn.setPreferredWidth(150);
 
         // Set custom renderer for the API Key Status column
@@ -100,19 +108,44 @@ public class ChainsListPanel extends JPanel {
         // Create a rigid area for spacing between table and buttons
         add(Box.createRigidArea(new Dimension(0, 5))); // Reduced from 10 to 5 pixels
 
+        JPanel sharedKeyPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        JLabel sharedKeyLabel = new JLabel("Shared Etherscan Key:");
+        sharedApiKeyField = new JPasswordField(26);
+        sharedApiKeyField.setText(config.getSharedEtherscanApiKey());
+        sharedApiKeyField.setToolTipText("Used by Etherscan-family chains unless a per-chain override is set.");
+        sharedApiKeyStatusLabel = new JLabel();
+        updateSharedKeyStatusLabel();
+        sharedApiKeyField.addActionListener(e -> persistSharedApiKeyFromField());
+        sharedApiKeyField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                persistSharedApiKeyFromField();
+            }
+        });
+        sharedKeyPanel.add(sharedKeyLabel);
+        sharedKeyPanel.add(sharedApiKeyField);
+        sharedKeyPanel.add(sharedApiKeyStatusLabel);
+        sharedKeyPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        add(sharedKeyPanel);
+
+        add(Box.createRigidArea(new Dimension(0, 5)));
+
         // Create a panel for buttons with centered alignment
         JPanel buttonPanel = new JPanel();
         buttonPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 10, 0)); // Centered with 10px horizontal gap
         addChainButton = new JButton("Add Chain");
+        editChainButton = new JButton("Edit Selected Chain");
         removeChainButton = new JButton("Remove Selected Chain");
         editApiKeyButton = new JButton("Edit API Key for Selected Chain");
 
         // Add tooltips for better UX
         addChainButton.setToolTipText("Click to add a new blockchain chain.");
+        editChainButton.setToolTipText("Click to edit Name/Explorer for the selected chain.");
         removeChainButton.setToolTipText("Click to remove the selected blockchain chain.");
         editApiKeyButton.setToolTipText("Click to edit the API key for the selected blockchain chain.");
 
         buttonPanel.add(addChainButton);
+        buttonPanel.add(editChainButton);
         buttonPanel.add(removeChainButton);
         buttonPanel.add(editApiKeyButton);
 
@@ -124,6 +157,7 @@ public class ChainsListPanel extends JPanel {
 
         // Add action listeners to the buttons
         addChainButton.addActionListener(e -> showAddChainDialog());
+        editChainButton.addActionListener(e -> editSelectedChain());
         removeChainButton.addActionListener(e -> removeSelectedChain());
         editApiKeyButton.addActionListener(e -> editApiKeyForSelectedChain());
     }
@@ -146,8 +180,8 @@ public class ChainsListPanel extends JPanel {
                     int row = table.rowAtPoint(point);
                     int column = table.columnAtPoint(point);
 
-                    // Check if the double-click is on the "API Key Status" column
-                    int apiKeyStatusColumnIndex = tableModel.getColumnIndex("API Key Status");
+                    // Check if the double-click is on the "API Key" column
+                    int apiKeyStatusColumnIndex = tableModel.getColumnIndex("API Key");
                     if (column == apiKeyStatusColumnIndex) {
                         // Select the row
                         table.setRowSelectionInterval(row, row);
@@ -219,8 +253,8 @@ public class ChainsListPanel extends JPanel {
                 String explorer = explorerField.getText().trim();
                 String apiKey = apiKeyField.getText().trim();
 
-                if (name.isEmpty() || explorer.isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "Name and Explorer URL cannot be empty.", "Input Error", JOptionPane.ERROR_MESSAGE);
+                if (name.isEmpty()) {
+                    JOptionPane.showMessageDialog(this, "Name cannot be empty.", "Input Error", JOptionPane.ERROR_MESSAGE);
                     return;
                 }
 
@@ -243,6 +277,46 @@ public class ChainsListPanel extends JPanel {
                 api.logging().logToError("Error adding new chain: " + ex.getMessage());
             }
         }
+    }
+
+    private void editSelectedChain() {
+        int selectedRow = table.getSelectedRow();
+        if (selectedRow == -1) {
+            JOptionPane.showMessageDialog(this, "Please select a chain to edit.", "No Selection", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        int modelRow = table.convertRowIndexToModel(selectedRow);
+        ChainInfo chain = tableModel.getChainAt(modelRow);
+        if (chain == null) {
+            JOptionPane.showMessageDialog(this, "Selected chain does not exist.", "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        JTextField nameField = new JTextField(chain.getName());
+        JTextField explorerField = new JTextField(chain.getExplorer());
+        Object[] message = {
+                "Chain ID: " + chain.getChainId(),
+                "Name:", nameField,
+                "Explorer URL (optional):", explorerField
+        };
+
+        int option = JOptionPane.showConfirmDialog(this, message, "Edit Chain", JOptionPane.OK_CANCEL_OPTION);
+        if (option != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        String name = nameField.getText().trim();
+        String explorer = explorerField.getText().trim();
+        if (name.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Name cannot be empty.", "Input Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        config.updateChainDetails(chain.getChainId(), name, explorer);
+        loadData();
+        tableModel.fireTableDataChanged();
+        JOptionPane.showMessageDialog(this, "Chain updated successfully.", "Success", JOptionPane.INFORMATION_MESSAGE);
     }
 
     /**
@@ -298,6 +372,11 @@ public class ChainsListPanel extends JPanel {
             return;
         }
 
+        if (chain.getExplorer().isEmpty()) {
+            JOptionPane.showMessageDialog(this, "This chain has no explorer configured (manual ABI mode). API key is not applicable.", "API Key Not Applicable", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+
         showEditApiKeyDialog(chain);
     }
 
@@ -330,12 +409,35 @@ public class ChainsListPanel extends JPanel {
         }
     }
 
+    private void persistSharedApiKeyFromField() {
+        String typedKey = new String(sharedApiKeyField.getPassword()).trim();
+        if (typedKey.equals(config.getSharedEtherscanApiKey())) {
+            updateSharedKeyStatusLabel();
+            return;
+        }
+
+        config.setSharedEtherscanApiKey(typedKey);
+        updateSharedKeyStatusLabel();
+        loadData();
+        tableModel.fireTableDataChanged();
+    }
+
+    private void updateSharedKeyStatusLabel() {
+        if (config.getSharedEtherscanApiKey().isEmpty()) {
+            sharedApiKeyStatusLabel.setText("Not Set");
+            sharedApiKeyStatusLabel.setForeground(new Color(255, 100, 100));
+        } else {
+            sharedApiKeyStatusLabel.setText("Set");
+            sharedApiKeyStatusLabel.setForeground(new Color(0, 200, 0));
+        }
+    }
+
     /**
      * A custom TableModel for the chains table.
      * It handles the data representation and manipulation for the JTable.
      */
     private class ChainsTableModel extends AbstractTableModel {
-        private String[] columnNames = {"Chain ID", "Name", "Explorer", "API Key Status"};
+        private String[] columnNames = {"Chain ID", "Name", "Explorer", "Mode", "API Key"};
         private List<ChainInfo> chains;
 
         /**
@@ -384,7 +486,9 @@ public class ChainsListPanel extends JPanel {
                 case 2:
                     return chain.getExplorer();
                 case 3:
-                    return chain.getExplorerAPIKey().isEmpty() ? "Not Set" : "Set";
+                    return chain.getExplorer().isEmpty() ? "Manual ABI only" : "Explorer enabled";
+                case 4:
+                    return apiKeyStatus(chain);
                 default:
                     return null;
             }
@@ -433,9 +537,33 @@ public class ChainsListPanel extends JPanel {
         }
     }
 
+    private String apiKeyStatus(ChainInfo chain) {
+        if (chain.getExplorer().isEmpty()) {
+            return "N/A";
+        }
+        if (config.isEtherscanFamilyExplorer(chain.getExplorer())) {
+            String shared = config.getSharedEtherscanApiKey();
+            String local = chain.getExplorerAPIKey();
+            if (!shared.isEmpty()) {
+                if (local.isEmpty() || local.equals(shared)) {
+                    return "Set";
+                }
+                return "Overriden";
+            }
+            if (!local.isEmpty()) {
+                return "Overriden";
+            }
+            return "Not Set";
+        }
+        if (!chain.getExplorerAPIKey().isEmpty()) {
+            return "Set";
+        }
+        return "Not Set";
+    }
+
     /**
      * A custom TableCellRenderer to render the API Key Status with enhanced visibility.
-     * "Set" is displayed in bold green text, and "Not Set" in bold red text.
+     * "Set" is displayed in green, "Overriden" in orange, "Not Set" in red and "N/A" in gray.
      * It preserves the table's default row background colors and borders to maintain dark theme compatibility.
      */
     private class ApiKeyStatusRenderer extends DefaultTableCellRenderer {
@@ -454,6 +582,12 @@ public class ChainsListPanel extends JPanel {
             if ("Set".equals(status)) {
                 setText(status);
                 setForeground(new Color(0, 200, 0)); // Bright Green for better visibility in dark theme
+            } else if ("Overriden".equals(status)) {
+                setText(status);
+                setForeground(new Color(255, 180, 80));
+            } else if ("N/A".equals(status)) {
+                setText(status);
+                setForeground(new Color(170, 170, 170));
             } else {
                 setText(status);
                 setForeground(new Color(255, 100, 100)); // Light Red for better visibility in dark theme

@@ -13,11 +13,13 @@ import java.util.*;
  */
 public class ExtensionConfig {
     private static final String PREFS_KEY = "chains.all"; // Key under which all chains are stored in Preferences
+    private static final String PREFS_SHARED_ETHERSCAN_KEY = "chains.shared.etherscanApiKey";
 
     private final MontoyaApi api;
     private final Preferences preferences;
     private final ObjectMapper objectMapper;
     private Map<Integer, ChainInfo> chains;
+    private String sharedEtherscanApiKey;
 
     /**
      * Constructs the ExtensionConfig and initializes the chains from persistence or resources.
@@ -29,6 +31,7 @@ public class ExtensionConfig {
         this.preferences = api.persistence().preferences();
         this.objectMapper = new ObjectMapper();
         this.chains = new HashMap<>();
+        this.sharedEtherscanApiKey = Optional.ofNullable(preferences.getString(PREFS_SHARED_ETHERSCAN_KEY)).orElse("");
 
         loadChains();
     }
@@ -48,6 +51,7 @@ public class ExtensionConfig {
 
         // Load chains from Preferences
         Map<Integer, ChainInfo> persistedChains = loadChainsFromPreferences();
+        persistedChains = migrateDeprecatedChains(persistedChains, resourceChains);
 
         // Merge chains: preference data overrides resource data
         for (Map.Entry<Integer, ChainInfo> entry : resourceChains.entrySet()) {
@@ -76,6 +80,68 @@ public class ExtensionConfig {
 
         // Persist the merged chains to Preferences
         saveChains();
+    }
+
+    private Map<Integer, ChainInfo> migrateDeprecatedChains(Map<Integer, ChainInfo> persistedChains, Map<Integer, ChainInfo> resourceChains) {
+        if (persistedChains == null || persistedChains.isEmpty()) {
+            return new HashMap<>();
+        }
+
+        Map<Integer, Integer> migrationMap = Map.of(
+                3, 11155111,
+                4, 11155111,
+                5, 11155111,
+                42, 11155111,
+                17000, 560048
+        );
+
+        Map<Integer, ChainInfo> migrated = new HashMap<>(persistedChains);
+        boolean changed = false;
+
+        for (Map.Entry<Integer, Integer> mapping : migrationMap.entrySet()) {
+            Integer deprecatedId = mapping.getKey();
+            Integer targetId = mapping.getValue();
+            if (!migrated.containsKey(deprecatedId)) {
+                continue;
+            }
+
+            ChainInfo oldChain = migrated.get(deprecatedId);
+            if (migrated.containsKey(targetId)) {
+                migrated.remove(deprecatedId);
+                changed = true;
+                api.logging().logToOutput("Migrated deprecated chain ID " + deprecatedId + " -> " + targetId + " (kept existing target entry).");
+                continue;
+            }
+
+            ChainInfo targetTemplate = resourceChains.get(targetId);
+            ChainInfo migratedChain;
+            if (targetTemplate != null) {
+                migratedChain = new ChainInfo(
+                        targetId,
+                        targetTemplate.getName(),
+                        targetTemplate.getExplorer(),
+                        oldChain.getExplorerAPIKey()
+                );
+            } else {
+                migratedChain = new ChainInfo(
+                        targetId,
+                        oldChain.getName(),
+                        oldChain.getExplorer(),
+                        oldChain.getExplorerAPIKey()
+                );
+            }
+
+            migrated.remove(deprecatedId);
+            migrated.put(targetId, migratedChain);
+            changed = true;
+            api.logging().logToOutput("Migrated deprecated chain ID " + deprecatedId + " -> " + targetId + ".");
+        }
+
+        if (changed) {
+            api.logging().logToOutput("Deprecated chain migration applied.");
+        }
+
+        return migrated;
     }
 
     /**
@@ -170,6 +236,18 @@ public class ExtensionConfig {
         saveChains();
     }
 
+    public void updateChainDetails(int chainId, String name, String explorer) {
+        ChainInfo existingChain = chains.get(chainId);
+        if (existingChain == null) {
+            api.logging().logToError("Failed to update chain details for chain ID " + chainId + ": chain not found.");
+            return;
+        }
+        existingChain.setName(name);
+        existingChain.setExplorer(explorer);
+        saveChains();
+        api.logging().logToOutput("Updated chain details for chain ID " + chainId + ".");
+    }
+
     /**
      * Updates the explorerAPIKey for a specific chain.
      *
@@ -209,6 +287,38 @@ public class ExtensionConfig {
      */
     public ChainInfo getChain(int chainId) {
         return chains.get(chainId);
+    }
+
+    public String getSharedEtherscanApiKey() {
+        return sharedEtherscanApiKey == null ? "" : sharedEtherscanApiKey;
+    }
+
+    public void setSharedEtherscanApiKey(String apiKey) {
+        this.sharedEtherscanApiKey = apiKey == null ? "" : apiKey;
+        preferences.setString(PREFS_SHARED_ETHERSCAN_KEY, this.sharedEtherscanApiKey);
+        api.logging().logToOutput("Updated shared Etherscan API key.");
+    }
+
+    public String resolveExplorerAPIKey(ChainInfo chain) {
+        if (chain == null) {
+            return "";
+        }
+
+        String chainKey = chain.getExplorerAPIKey();
+        if (chainKey != null && !chainKey.isEmpty()) {
+            return chainKey;
+        }
+
+        if (isEtherscanFamilyExplorer(chain.getExplorer())) {
+            return getSharedEtherscanApiKey();
+        }
+
+        return "";
+    }
+
+    public boolean isEtherscanFamilyExplorer(String explorerHost) {
+        String host = explorerHost == null ? "" : explorerHost.trim().toLowerCase();
+        return !host.isEmpty() && host.contains("etherscan");
     }
 
     /**

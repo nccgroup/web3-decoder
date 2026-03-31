@@ -15,12 +15,14 @@ public class AbiProvider implements IAbiProvider {
     private final CachedAbis cachedAbis;
     private final int chainId;
     private final Logging logging;
+    private final String blockExplorer;
     private String lastAbiSource;
 
     public AbiProvider(MontoyaApi api, int chainId, String blockExplorer, String apiKey) {
         this.cachedAbis = new CachedAbis(api);
         this.chainId = chainId;
         this.logging = api.logging();
+        this.blockExplorer = blockExplorer == null ? "" : blockExplorer.trim();
         this.cachedAbiProvider = new CachedAbiProvider(api, chainId);
         this.etherscanAbiProvider = new EtherscanAbiProvider(api, chainId, blockExplorer, apiKey);
     }
@@ -34,6 +36,11 @@ public class AbiProvider implements IAbiProvider {
             lastAbiSource = "cache";
             //logging.logToOutput("ABI retrieved from cache for contract: " + contractAddress);
             return cachedAbi;
+        }
+
+        if (blockExplorer.isEmpty()) {
+            logging.logToOutput("No explorer configured for chain ID " + chainId + ". Explorer ABI fetch skipped.");
+            return null;
         }
 
         // If not cached, fetch ABI from Etherscan

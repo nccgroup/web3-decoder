@@ -255,7 +255,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                     if (chainInfo == null) {
                         logging.logToError("No chain configuration found for chainId " + chainId);
                     } else {
-                        AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(), chainInfo.getExplorerAPIKey());
+                        AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(), config.resolveExplorerAPIKey(chainInfo));
                         ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
                         decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging, new FourByteSignatureProvider(api));
                     }

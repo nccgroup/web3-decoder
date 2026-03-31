@@ -35,22 +35,22 @@ public class ChainInfo {
      */
     public ChainInfo(int chainId, String name, String explorer, String explorerAPIKey) {
         this.chainId = chainId;
-        this.name = name;
-        this.explorer = explorer;
-        this.explorerAPIKey = explorerAPIKey;
+        this.name = name == null ? "" : name;
+        this.explorer = explorer == null ? "" : explorer;
+        this.explorerAPIKey = explorerAPIKey == null ? "" : explorerAPIKey;
     }
 
     // Getters
     public int getChainId() { return chainId; }
-    public String getName() { return name; }
-    public String getExplorer() { return explorer; }
-    public String getExplorerAPIKey() { return explorerAPIKey; }
+    public String getName() { return name == null ? "" : name; }
+    public String getExplorer() { return explorer == null ? "" : explorer; }
+    public String getExplorerAPIKey() { return explorerAPIKey == null ? "" : explorerAPIKey; }
 
     // Setters
     public void setChainId(int chainId) { this.chainId = chainId; }
-    public void setName(String name) { this.name = name; }
-    public void setExplorer(String explorer) { this.explorer = explorer; }
-    public void setExplorerAPIKey(String explorerAPIKey) { this.explorerAPIKey = explorerAPIKey; }
+    public void setName(String name) { this.name = name == null ? "" : name; }
+    public void setExplorer(String explorer) { this.explorer = explorer == null ? "" : explorer; }
+    public void setExplorerAPIKey(String explorerAPIKey) { this.explorerAPIKey = explorerAPIKey == null ? "" : explorerAPIKey; }
 
     @Override
     public String toString() {

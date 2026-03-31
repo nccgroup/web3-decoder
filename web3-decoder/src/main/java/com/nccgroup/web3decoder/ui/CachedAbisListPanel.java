@@ -258,7 +258,11 @@ public class CachedAbisListPanel extends JPanel implements AbiEditorPanel.AbiSav
                     api.logging().logToOutput("Manually cached ABI for contract: " + contractAddress + " on chain ID: " + chainId + ".");
                 } else {
                     // No ABI provided; fetch from Etherscan
-                    AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), chain.getExplorerAPIKey());
+                    if (chain.getExplorer() == null || chain.getExplorer().trim().isEmpty()) {
+                        JOptionPane.showMessageDialog(this, "This chain has no explorer configured. Please paste ABI JSON manually.", "Manual ABI Required", JOptionPane.INFORMATION_MESSAGE);
+                        return;
+                    }
+                    AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
                     
                     // Create a SwingWorker to fetch and cache the ABI asynchronously
                     SwingWorker<Optional<String>, Void> worker = new SwingWorker<Optional<String>, Void>() {

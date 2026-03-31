@@ -3,18 +3,6 @@
     "name": "Ethereum Mainnet",
     "explorer": "api.etherscan.io"
   },
-  "3": {
-    "name": "Ropsten",
-    "explorer": "api-ropsten.etherscan.io"
-  },
-  "4": {
-    "name": "Rinkeby",
-    "explorer": "api-rinkeby.etherscan.io"
-  },
-  "5": {
-    "name": "Goerli",
-    "explorer": "api-goerli.etherscan.io"
-  },
   "10": {
     "name": "Optimism",
     "explorer": "api.etherscan.io"
@@ -22,10 +10,6 @@
   "25": {
     "name": "Cronos",
     "explorer": "api.cronoscan.com"
-  },
-  "42": {
-    "name": "Kovan",
-    "explorer": "api-kovan.etherscan.io"
   },
   "56": {
     "name": "BSC",
@@ -43,9 +27,9 @@
     "name": "Fantom",
     "explorer": "api.ftmscan.com"
   },
-  "17000": {
-    "name": "Holesky",
-    "explorer": "api-holesky.etherscan.io"
+  "560048": {
+    "name": "Hoodi",
+    "explorer": "api.etherscan.io"
   },
   "42161": {
     "name": "Arbitrum",
