@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
+import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
@@ -35,6 +36,7 @@ import com.nccgroup.web3decoder.proxies.ProxyDetector;
 import static burp.api.montoya.core.ByteArray.byteArray;
 
 public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
+    private static final int MULTICALL_MAX_DEPTH = 3;
     private static final String STATUS_DECODED = "decoded";
     private static final String STATUS_SKIPPED = "skipped";
     private static final String STATUS_ERROR = "error";
@@ -306,6 +308,21 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                         row.put("to", item.contractAddress);
                         row.put("function", decodedFunction);
                         row.put("args", decodedData.get("args"));
+
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> decodedArgs = (Map<String, Object>) decodedData.get("args");
+                        if (decodedFunction != null && decodedArgs != null) {
+                            List<Map<String, Object>> nestedCalls = MulticallRecursiveDecoder.decodeNestedCalls(
+                                    item.contractAddress,
+                                    decodedFunction,
+                                    decodedArgs,
+                                    MULTICALL_MAX_DEPTH,
+                                    decoder::decodeInput
+                            );
+                            if (!nestedCalls.isEmpty()) {
+                                row.put("nestedCalls", nestedCalls);
+                            }
+                        }
                     } catch (Exception e) {
                         row.put("status", STATUS_ERROR);
                         row.put("reason", e.getMessage());
@@ -333,6 +350,9 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                             orderedOutput.put("to", single.get("to"));
                             orderedOutput.put("function", single.get("function"));
                             orderedOutput.put("args", single.get("args"));
+                            if (single.get("nestedCalls") != null) {
+                                orderedOutput.put("nestedCalls", single.get("nestedCalls"));
+                            }
 
                             functionSignature = (String) single.get("function");
                             String requestKey = generateRequestKey(requestResponse.request());
