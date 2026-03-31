@@ -1,6 +1,7 @@
 package com.nccgroup.web3decoder.persistence;
 
 import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.logging.Logging;
 import burp.api.montoya.persistence.PersistedObject;
 
 import java.util.ArrayList;
@@ -134,13 +135,29 @@ public class CachedAbis {
     }
 
     private void safeLogToOutput(String message) {
-        // Disabled: Burp logging proxy may throw NullPointerException in some UI lifecycle paths.
-        // Cache operations must remain stable even when logging backend is unavailable.
+        try {
+            Logging logger = api.logging();
+            if (logger != null) {
+                logger.logToOutput(message);
+            }
+        } catch (NullPointerException ignored) {
+            // Burp logging backend may be temporarily unavailable in some UI lifecycle paths.
+        } catch (Throwable ignored) {
+            // Logging must never break cache/UI flows.
+        }
     }
 
     private void safeLogToError(String message) {
-        // Disabled: Burp logging proxy may throw NullPointerException in some UI lifecycle paths.
-        // Cache operations must remain stable even when logging backend is unavailable.
+        try {
+            Logging logger = api.logging();
+            if (logger != null) {
+                logger.logToError(message);
+            }
+        } catch (NullPointerException ignored) {
+            // Burp logging backend may be temporarily unavailable in some UI lifecycle paths.
+        } catch (Throwable ignored) {
+            // Logging must never break cache/UI flows.
+        }
     }
 
     /**
