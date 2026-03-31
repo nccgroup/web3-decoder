@@ -51,8 +51,17 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     public void setRequestResponse(HttpRequestResponse requestResponse) {
         this.requestResponse = requestResponse;
 
+        if (requestResponse == null || requestResponse.request() == null || requestResponse.response() == null) {
+            responseEditor.setContents(byteArray("No request/response context available for decoding.".getBytes()));
+            return;
+        }
+
         // Retrieve the function signature and ABI JSON from the RequestContextStore
         String requestKey = generateRequestKey(requestResponse.request());
+        if (requestKey == null) {
+            responseEditor.setContents(byteArray("No request key available for decoding.".getBytes()));
+            return;
+        }
         functionSignature = RequestContextStore.getFunctionSignature(requestKey);
         abiJson = RequestContextStore.getAbiJson(requestKey);
 
@@ -103,22 +112,20 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
 
     @Override
     public boolean isEnabledFor(HttpRequestResponse requestResponse) {
-        // Determine if this editor should be enabled for the given response
-        // Enable if the response has a "result" field and if the functionSignature and abiJson are available
-        // HttpResponse response = requestResponse.response();
-
-        // // Check if the body contains typical JSON-RPC fields
-        // boolean isJsonRpc = response.bodyToString().contains("\"result\"");
-
-        // return isJsonRpc;
+        if (requestResponse == null || requestResponse.request() == null || requestResponse.response() == null) {
+            return false;
+        }
 
         String requestKey = generateRequestKey(requestResponse.request());
+        if (requestKey == null) {
+            return false;
+        }
         functionSignature = RequestContextStore.getFunctionSignature(requestKey);
         abiJson = RequestContextStore.getAbiJson(requestKey);
 
-        // if (functionSignature == null || abiJson == null) {
-        //     return false;
-        // }
+        if (functionSignature == null || abiJson == null) {
+            return false;
+        }
 
         try {
             String responseBody = requestResponse.response().bodyToString();
@@ -145,6 +152,9 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     }
 
     private String generateRequestKey(HttpRequest request) {
+        if (request == null) {
+            return null;
+        }
         // Use the request's URL and body to generate a key
         String keyData = request.url() + request.bodyToString();
         return Integer.toString(keyData.hashCode());
