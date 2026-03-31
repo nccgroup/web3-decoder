@@ -17,7 +17,7 @@
   },
   "10": {
     "name": "Optimism",
-    "explorer": "api-optimistic.etherscan.io"
+    "explorer": "api.etherscan.io"
   },
   "25": {
     "name": "Cronos",
@@ -29,7 +29,7 @@
   },
   "56": {
     "name": "BSC",
-    "explorer": "api.bscscan.com"
+    "explorer": "api.etherscan.io"
   },
   "128": {
     "name": "Huobi ECO",
@@ -37,7 +37,7 @@
   },
   "137": {
     "name": "Polygon",
-    "explorer": "api.polygonscan.com"
+    "explorer": "api.etherscan.io"
   },
   "250": {
     "name": "Fantom",
@@ -49,15 +49,15 @@
   },
   "42161": {
     "name": "Arbitrum",
-    "explorer": "api.arbiscan.io"
+    "explorer": "api.etherscan.io"
   },
   "43114": {
     "name": "Avalanche",
-    "explorer": "api.snowtrace.io"
+    "explorer": "api.etherscan.io"
   },
   "11155111": {
     "name": "Sepolia",
-    "explorer": "api-sepolia.etherscan.io"
+    "explorer": "api.etherscan.io"
   },
   "1313161554": {
     "name": "Aurora",

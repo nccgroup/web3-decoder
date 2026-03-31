@@ -21,7 +21,7 @@ public class AbiProvider implements IAbiProvider {
         this.chainId = chainId;
         this.logging = api.logging();
         this.cachedAbiProvider = new CachedAbiProvider(api, chainId);
-        this.etherscanAbiProvider = new EtherscanAbiProvider(api, blockExplorer, apiKey);
+        this.etherscanAbiProvider = new EtherscanAbiProvider(api, chainId, blockExplorer, apiKey);
     }
 
     @Override
