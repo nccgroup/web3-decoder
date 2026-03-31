@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
+import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.persistence.CachedAbis;
@@ -32,6 +33,7 @@ public class CalldataCodecPanel extends JPanel {
     private final ExtensionConfig config;
     private final CachedAbis cachedAbis;
     private final ObjectMapper objectMapper;
+    private final FourByteSignatureProvider fourByteSignatureProvider;
 
     private final JTextField chainIdField;
     private final JTextField contractAddressField;
@@ -51,6 +53,7 @@ public class CalldataCodecPanel extends JPanel {
         this.config = config;
         this.cachedAbis = cachedAbis;
         this.objectMapper = new ObjectMapper();
+        this.fourByteSignatureProvider = new FourByteSignatureProvider(api);
         this.chainIdField = new JTextField();
         this.contractAddressField = new JTextField();
         this.rpcUrlField = new JTextField();
@@ -234,26 +237,30 @@ public class CalldataCodecPanel extends JPanel {
     }
 
     private DecodeResult decodeLikeRequestEditor(InputContext input, String calldata) throws Exception {
-        AbiContext rootAbiContext = resolveAbiForContract(input.chainId, input.contractAddress);
         ChainInfo chain = config.getChain(input.chainId);
         Map<String, String> nestedAbiCache = new HashMap<>();
 
         Map<String, Object> decodedData;
-        String abiUsed;
+        String abiUsed = null;
         if (!input.rpcUrl.isEmpty() && chain != null) {
             AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), chain.getExplorerAPIKey());
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
-            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging());
+            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider);
             decodedData = decoder.decodeInput(input.contractAddress, calldata);
             abiUsed = decoder.getLastAbi();
-            nestedAbiCache.put(input.contractAddress, rootAbiContext.abiJson);
+            if (abiUsed != null) {
+                nestedAbiCache.put(input.contractAddress, abiUsed);
+            }
         } else {
-            decodedData = ABIInputDecoder.decodeInput(rootAbiContext.abiJson, calldata);
-            abiUsed = rootAbiContext.abiJson;
+            DecodeFallbackResult localDecode = decodeWithoutProxyFallback(input.chainId, input.contractAddress, calldata);
+            decodedData = localDecode.decoded;
+            abiUsed = localDecode.abiJson;
             decodedData.put("isProxy", false);
             decodedData.put("proxyTarget", input.contractAddress);
             decodedData.put("decodedUsing", input.contractAddress);
-            nestedAbiCache.put(input.contractAddress, rootAbiContext.abiJson);
+            if (abiUsed != null) {
+                nestedAbiCache.put(input.contractAddress, abiUsed);
+            }
         }
 
         String function = (String) decodedData.get("function");
@@ -265,7 +272,9 @@ public class CalldataCodecPanel extends JPanel {
         output.put("to", input.contractAddress);
         output.put("function", function);
         output.put("args", args);
-        output.put("abiSource", rootAbiContext.abiSource);
+        if (decodedData.get("decodeSource") != null) {
+            output.put("decodeSource", decodedData.get("decodeSource"));
+        }
 
         if (Boolean.TRUE.equals(decodedData.get("isProxy"))) {
             Map<String, Object> proxyInfo = new LinkedHashMap<>();
@@ -306,21 +315,18 @@ public class CalldataCodecPanel extends JPanel {
         validateContractAddress(normalizedTarget);
         validateCalldata(callData);
 
-        String abiJson = nestedAbiCache.get(normalizedTarget);
-        if (abiJson == null || abiJson.isBlank()) {
-            AbiContext nestedAbi = resolveAbiForContract(input.chainId, normalizedTarget);
-            abiJson = nestedAbi.abiJson;
-            nestedAbiCache.put(normalizedTarget, abiJson);
-        }
-
         if (!input.rpcUrl.isEmpty() && chain != null) {
             AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), chain.getExplorerAPIKey());
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
-            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging());
+            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider);
             return decoder.decodeInput(normalizedTarget, callData);
         }
 
-        return ABIInputDecoder.decodeInput(abiJson, callData);
+        DecodeFallbackResult fallback = decodeWithoutProxyFallback(input.chainId, normalizedTarget, callData);
+        if (fallback.abiJson != null && !fallback.abiJson.isBlank()) {
+            nestedAbiCache.put(normalizedTarget, fallback.abiJson);
+        }
+        return fallback.decoded;
     }
 
     private AbiContext resolveAbiForContract(int chainId, String contractAddressInput) throws Exception {
@@ -328,7 +334,7 @@ public class CalldataCodecPanel extends JPanel {
                 && contractAddressInput.equals(selectedContractAddress)
                 && selectedAbi != null
                 && !selectedAbi.isBlank()) {
-            return new AbiContext(chainId, contractAddressInput, selectedAbi, "selected-cached-abi");
+            return new AbiContext(chainId, contractAddressInput, selectedAbi, "cache");
         }
 
         String cachedAbi = cachedAbis.getAbi(chainId, contractAddressInput);
@@ -347,7 +353,39 @@ public class CalldataCodecPanel extends JPanel {
             throw new IllegalArgumentException("ABI not found for contract " + contractAddressInput + " on chain ID " + chainId + ".");
         }
 
-        return new AbiContext(chainId, contractAddressInput, explorerAbi, "explorer");
+        return new AbiContext(chainId, contractAddressInput, explorerAbi, "etherscan");
+    }
+
+    private DecodeFallbackResult decodeWithoutProxyFallback(int chainId, String contractAddress, String calldata) throws Exception {
+        try {
+            AbiContext abiContext = resolveAbiForContract(chainId, contractAddress);
+            Map<String, Object> decoded = ABIInputDecoder.decodeInput(abiContext.abiJson, calldata);
+            decoded.put("decodeSource", abiContext.abiSource);
+            return new DecodeFallbackResult(decoded, abiContext.abiJson);
+        } catch (Exception abiFailure) {
+            if (calldata == null || calldata.length() < 10 || !calldata.startsWith("0x")) {
+                throw abiFailure;
+            }
+
+            String selector = calldata.substring(0, 10).toLowerCase();
+            List<String> candidates = fourByteSignatureProvider.lookupFunctionSignatures(selector);
+            Exception last = null;
+            for (String signature : candidates) {
+                try {
+                    String syntheticAbi = fourByteSignatureProvider.buildSyntheticAbiFromSignature(signature);
+                    Map<String, Object> decoded = ABIInputDecoder.decodeInput(syntheticAbi, calldata);
+                    decoded.put("decodeSource", "4byte");
+                    return new DecodeFallbackResult(decoded, syntheticAbi);
+                } catch (Exception decodeCandidateFailure) {
+                    last = decodeCandidateFailure;
+                }
+            }
+
+            if (last != null) {
+                throw new Exception("Unable to decode calldata using ABI/explorer or 4byte fallback: " + last.getMessage());
+            }
+            throw abiFailure;
+        }
     }
 
     private void validateContractAddress(String contractAddress) {
@@ -413,6 +451,16 @@ public class CalldataCodecPanel extends JPanel {
         private DecodeResult(Map<String, Object> output, String abiJsonUsed) {
             this.output = output;
             this.abiJsonUsed = abiJsonUsed;
+        }
+    }
+
+    private static final class DecodeFallbackResult {
+        private final Map<String, Object> decoded;
+        private final String abiJson;
+
+        private DecodeFallbackResult(Map<String, Object> decoded, String abiJson) {
+            this.decoded = decoded;
+            this.abiJson = abiJson;
         }
     }
 }

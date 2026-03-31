@@ -124,6 +124,9 @@ public final class MulticallRecursiveDecoder {
                 node.put("status", STATUS_DECODED);
                 node.put("function", function);
                 node.put("args", args);
+                if (decoded.get("decodeSource") != null) {
+                    node.put("decodeSource", decoded.get("decodeSource"));
+                }
                 if (Boolean.TRUE.equals(decoded.get("isProxy"))) {
                     Map<String, Object> proxyInfo = new LinkedHashMap<>();
                     proxyInfo.put("isProxy", true);

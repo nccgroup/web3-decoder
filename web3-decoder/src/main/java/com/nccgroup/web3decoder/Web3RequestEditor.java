@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nccgroup.web3decoder.abi.AbiProvider;
+import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
@@ -256,7 +257,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                     } else {
                         AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(), chainInfo.getExplorerAPIKey());
                         ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
-                        decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging);
+                        decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging, new FourByteSignatureProvider(api));
                     }
                 }
 
@@ -308,6 +309,9 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                         row.put("to", item.contractAddress);
                         row.put("function", decodedFunction);
                         row.put("args", decodedData.get("args"));
+                        if (decodedData.get("decodeSource") != null) {
+                            row.put("decodeSource", decodedData.get("decodeSource"));
+                        }
                         if (Boolean.TRUE.equals(decodedData.get("isProxy"))) {
                             Map<String, Object> proxyInfo = new LinkedHashMap<>();
                             proxyInfo.put("isProxy", true);
@@ -358,6 +362,9 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                             orderedOutput.put("to", single.get("to"));
                             orderedOutput.put("function", single.get("function"));
                             orderedOutput.put("args", single.get("args"));
+                            if (single.get("decodeSource") != null) {
+                                orderedOutput.put("decodeSource", single.get("decodeSource"));
+                            }
                             if (single.get("proxy") != null) {
                                 orderedOutput.put("proxy", single.get("proxy"));
                             }

@@ -2,6 +2,7 @@ package com.nccgroup.web3_decoder.decoder;
 
 import burp.api.montoya.logging.Logging;
 import com.nccgroup.web3decoder.abi.AbiProvider;
+import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 import org.junit.jupiter.api.BeforeAll;
@@ -48,11 +49,13 @@ class Web3DataDecoderTest {
 
         when(proxyDetector.getImplementationAddress(CONTRACT)).thenReturn(null);
         when(abiProvider.getAbi(CONTRACT)).thenReturn(tokenAbiJson);
+        when(abiProvider.getLastAbiSource()).thenReturn("cache");
 
         Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging);
         Map<String, Object> decoded = decoder.decodeInput(CONTRACT, balanceOfInput());
 
         assertEquals("balanceOf(address)", decoded.get("function"));
+        assertEquals("cache", decoded.get("decodeSource"));
         assertEquals(tokenAbiJson, decoder.getLastAbi());
         verify(abiProvider).getAbi(CONTRACT);
     }
@@ -66,6 +69,7 @@ class Web3DataDecoderTest {
 
         when(proxyDetector.getImplementationAddress(CONTRACT)).thenReturn(IMPLEMENTATION);
         when(abiProvider.getAbi(IMPLEMENTATION)).thenReturn(tokenAbiJson);
+        when(abiProvider.getLastAbiSource()).thenReturn("etherscan");
 
         Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging);
         Map<String, Object> decoded = decoder.decodeInput(CONTRACT, balanceOfInput());
@@ -75,8 +79,30 @@ class Web3DataDecoderTest {
         assertEquals(CONTRACT, decoded.get("proxyTarget"));
         assertEquals(IMPLEMENTATION, decoded.get("implementationAddress"));
         assertEquals(IMPLEMENTATION, decoded.get("decodedUsing"));
+        assertEquals("etherscan", decoded.get("decodeSource"));
         assertEquals(tokenAbiJson, decoder.getLastAbi());
         verify(abiProvider).getAbi(IMPLEMENTATION);
+    }
+
+    @Test
+    @DisplayName("Falls back to 4byte selector lookup when ABI is not available")
+    void testDecodeInputFallsBackTo4Byte() throws Exception {
+        ProxyDetector proxyDetector = mock(ProxyDetector.class);
+        AbiProvider abiProvider = mock(AbiProvider.class);
+        Logging logging = mock(Logging.class);
+        FourByteSignatureProvider fourByte = mock(FourByteSignatureProvider.class);
+
+        when(proxyDetector.getImplementationAddress(CONTRACT)).thenReturn(null);
+        when(abiProvider.getAbi(CONTRACT)).thenReturn(null);
+        when(fourByte.lookupFunctionSignatures("0x70a08231")).thenReturn(List.of("balanceOf(address)"));
+        when(fourByte.buildSyntheticAbiFromSignature("balanceOf(address)")).thenReturn(tokenAbiJson);
+
+        Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging, fourByte);
+        Map<String, Object> decoded = decoder.decodeInput(CONTRACT, balanceOfInput());
+
+        assertEquals("balanceOf(address)", decoded.get("function"));
+        assertEquals("4byte", decoded.get("decodeSource"));
+        assertEquals(tokenAbiJson, decoder.getLastAbi());
     }
 
     @Test

@@ -15,6 +15,7 @@ public class AbiProvider implements IAbiProvider {
     private final CachedAbis cachedAbis;
     private final int chainId;
     private final Logging logging;
+    private String lastAbiSource;
 
     public AbiProvider(MontoyaApi api, int chainId, String blockExplorer, String apiKey) {
         this.cachedAbis = new CachedAbis(api);
@@ -26,9 +27,11 @@ public class AbiProvider implements IAbiProvider {
 
     @Override
     public String getAbi(String contractAddress) throws Exception {
+        lastAbiSource = null;
         // First, try to get the ABI from the cache
         String cachedAbi = cachedAbiProvider.getAbi(contractAddress);
         if (cachedAbi != null) {
+            lastAbiSource = "cache";
             //logging.logToOutput("ABI retrieved from cache for contract: " + contractAddress);
             return cachedAbi;
         }
@@ -38,11 +41,16 @@ public class AbiProvider implements IAbiProvider {
         if (etherscanAbi != null) {;
             // Save ABI to cache for future use
             cachedAbis.saveAbi(chainId, contractAddress, etherscanAbi);
+            lastAbiSource = "etherscan";
             logging.logToOutput("ABI fetched from Etherscan and cached for contract: " + contractAddress);
             return etherscanAbi;
         } else {
             logging.logToOutput("ABI not found for contract: " + contractAddress);
             return null;
         }
+    }
+
+    public String getLastAbiSource() {
+        return lastAbiSource;
     }
 }

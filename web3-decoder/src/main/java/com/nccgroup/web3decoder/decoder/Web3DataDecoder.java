@@ -2,6 +2,7 @@
 package com.nccgroup.web3decoder.decoder;
 
 import com.nccgroup.web3decoder.abi.AbiProvider;
+import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
 import burp.api.montoya.logging.Logging;
@@ -12,13 +13,19 @@ public class Web3DataDecoder {
 
     private final ProxyDetector proxyDetector;
     private final AbiProvider abiProvider;
+    private final FourByteSignatureProvider fourByteSignatureProvider;
     private String lastAbiJson;
     private final Logging logging;
 
     public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider, Logging logging) {
+        this(proxyDetector, abiProvider, logging, null);
+    }
+
+    public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider, Logging logging, FourByteSignatureProvider fourByteSignatureProvider) {
         this.proxyDetector = proxyDetector;
         this.abiProvider = abiProvider;
         this.logging = logging;
+        this.fourByteSignatureProvider = fourByteSignatureProvider;
     }
 
     /**
@@ -35,36 +42,81 @@ public class Web3DataDecoder {
         String implementationAddress = proxyDetector.getImplementationAddress(contractAddress);
         boolean proxyDetected = implementationAddress != null;
         String decodedUsingAddress = contractAddress;
+        String decodeSource = null;
+        String abiJson = null;
 
         if (proxyDetected) {
-            
             // Fetch the ABI for the implementation contract
             String abi = abiProvider.getAbi(implementationAddress);
             if (abi != null) {
-                lastAbiJson = abi;
+                abiJson = abi;
+                decodeSource = abiProvider.getLastAbiSource();
                 decodedUsingAddress = implementationAddress;
-            } else {
-                throw new Exception("Failed to retrieve ABI for implementation contract at " + implementationAddress);
             }
         } else {
             // Fetch the ABI for the original contract
             String abi = abiProvider.getAbi(contractAddress);
             if (abi != null) {
-                lastAbiJson = abi;
-            } else {
-                throw new Exception("Failed to retrieve ABI for contract at " + contractAddress);
+                abiJson = abi;
+                decodeSource = abiProvider.getLastAbiSource();
             }
         }
 
-        // Use the ABIInputDecoder to decode the input data
-        Map<String, Object> decoded = ABIInputDecoder.decodeInput(lastAbiJson, inputData);
+        Map<String, Object> decoded;
+        if (abiJson != null) {
+            lastAbiJson = abiJson;
+            decoded = ABIInputDecoder.decodeInput(lastAbiJson, inputData);
+        } else {
+            if (fourByteSignatureProvider == null) {
+                if (proxyDetected) {
+                    throw new Exception("Failed to retrieve ABI for implementation contract at " + implementationAddress);
+                }
+                throw new Exception("Failed to retrieve ABI for contract at " + contractAddress);
+            }
+            FourByteDecode fourByteDecode = decodeWithFourByte(inputData);
+            decoded = fourByteDecode.decoded;
+            lastAbiJson = fourByteDecode.syntheticAbiJson;
+            decodeSource = "4byte";
+        }
+
         decoded.put("isProxy", proxyDetected);
         decoded.put("proxyTarget", contractAddress);
         decoded.put("decodedUsing", decodedUsingAddress);
+        if (decodeSource != null) {
+            decoded.put("decodeSource", decodeSource);
+        }
         if (proxyDetected) {
             decoded.put("implementationAddress", implementationAddress);
         }
         return decoded;
+    }
+
+    private FourByteDecode decodeWithFourByte(String inputData) throws Exception {
+        if (inputData == null || inputData.length() < 10 || !inputData.startsWith("0x")) {
+            throw new IllegalArgumentException("Input data must start with 0x and include a 4-byte selector.");
+        }
+
+        String selector = inputData.substring(0, 10).toLowerCase();
+        java.util.List<String> candidates = fourByteSignatureProvider.lookupFunctionSignatures(selector);
+        if (candidates.isEmpty()) {
+            throw new Exception("ABI not found and no 4byte signatures found for selector " + selector + ".");
+        }
+
+        Exception lastException = null;
+        for (String signature : candidates) {
+            try {
+                String syntheticAbi = fourByteSignatureProvider.buildSyntheticAbiFromSignature(signature);
+                Map<String, Object> decoded = ABIInputDecoder.decodeInput(syntheticAbi, inputData);
+                return new FourByteDecode(decoded, syntheticAbi);
+            } catch (Exception e) {
+                lastException = e;
+            }
+        }
+
+        if (lastException != null) {
+            throw new Exception("Failed to decode selector " + selector + " using 4byte candidates: " + lastException.getMessage());
+        }
+        throw new Exception("Failed to decode selector " + selector + " using 4byte candidates.");
     }
 
     public Map<String, Object> decodeOutput(String functionSignature, String outputData) throws Exception {
@@ -80,5 +132,15 @@ public class Web3DataDecoder {
 
     public void setLastAbiJson(String abiJson) {
         this.lastAbiJson = abiJson;
+    }
+
+    private static final class FourByteDecode {
+        private final Map<String, Object> decoded;
+        private final String syntheticAbiJson;
+
+        private FourByteDecode(Map<String, Object> decoded, String syntheticAbiJson) {
+            this.decoded = decoded;
+            this.syntheticAbiJson = syntheticAbiJson;
+        }
     }
 }
