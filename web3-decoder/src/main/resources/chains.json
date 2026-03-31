@@ -3,48 +3,264 @@
     "name": "Ethereum Mainnet",
     "explorer": "api.etherscan.io"
   },
-  "10": {
-    "name": "Optimism",
+  "11155111": {
+    "name": "Sepolia Testnet",
     "explorer": "api.etherscan.io"
-  },
-  "25": {
-    "name": "Cronos",
-    "explorer": "api.cronoscan.com"
-  },
-  "56": {
-    "name": "BSC",
-    "explorer": "api.etherscan.io"
-  },
-  "128": {
-    "name": "Huobi ECO",
-    "explorer": "api.hecoinfo.com"
-  },
-  "137": {
-    "name": "Polygon",
-    "explorer": "api.etherscan.io"
-  },
-  "250": {
-    "name": "Fantom",
-    "explorer": "api.ftmscan.com"
   },
   "560048": {
-    "name": "Hoodi",
+    "name": "Hoodi Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "56": {
+    "name": "BNB Smart Chain Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "97": {
+    "name": "BNB Smart Chain Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "137": {
+    "name": "Polygon Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "80002": {
+    "name": "Polygon Amoy Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "8453": {
+    "name": "Base Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "84532": {
+    "name": "Base Sepolia Testnet",
     "explorer": "api.etherscan.io"
   },
   "42161": {
-    "name": "Arbitrum",
+    "name": "Arbitrum One Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "421614": {
+    "name": "Arbitrum Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "59144": {
+    "name": "Linea Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "59141": {
+    "name": "Linea Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "81457": {
+    "name": "Blast Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "168587773": {
+    "name": "Blast Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "10": {
+    "name": "OP Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "11155420": {
+    "name": "OP Sepolia Testnet",
     "explorer": "api.etherscan.io"
   },
   "43114": {
-    "name": "Avalanche",
+    "name": "Avalanche C-Chain",
     "explorer": "api.etherscan.io"
   },
-  "11155111": {
-    "name": "Sepolia",
+  "43113": {
+    "name": "Avalanche Fuji Testnet",
     "explorer": "api.etherscan.io"
   },
-  "1313161554": {
-    "name": "Aurora",
-    "explorer": "api.aurorascan.dev"
+  "199": {
+    "name": "BitTorrent Chain Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "1029": {
+    "name": "BitTorrent Chain Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "42220": {
+    "name": "Celo Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "11142220": {
+    "name": "Celo Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "252": {
+    "name": "Fraxtal Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "2523": {
+    "name": "Fraxtal Hoodi Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "100": {
+    "name": "Gnosis",
+    "explorer": "api.etherscan.io"
+  },
+  "5000": {
+    "name": "Mantle Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "5003": {
+    "name": "Mantle Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "4352": {
+    "name": "Memecore Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "43522": {
+    "name": "Memecore Insectarium Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "1284": {
+    "name": "Moonbeam Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "1285": {
+    "name": "Moonriver Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "1287": {
+    "name": "Moonbase Alpha Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "204": {
+    "name": "opBNB Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "5611": {
+    "name": "opBNB Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "534352": {
+    "name": "Scroll Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "534351": {
+    "name": "Scroll Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "167000": {
+    "name": "Taiko Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "167013": {
+    "name": "Taiko Hoodi",
+    "explorer": "api.etherscan.io"
+  },
+  "50": {
+    "name": "XDC Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "51": {
+    "name": "XDC Apothem Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "33139": {
+    "name": "ApeChain Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "33111": {
+    "name": "ApeChain Curtis Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "480": {
+    "name": "World Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "4801": {
+    "name": "World Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "146": {
+    "name": "Sonic Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "14601": {
+    "name": "Sonic Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "130": {
+    "name": "Unichain Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "1301": {
+    "name": "Unichain Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "2741": {
+    "name": "Abstract Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "11124": {
+    "name": "Abstract Sepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "80094": {
+    "name": "Berachain Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "80069": {
+    "name": "Berachain Bepolia Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "143": {
+    "name": "Monad Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "10143": {
+    "name": "Monad Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "999": {
+    "name": "HyperEVM Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "747474": {
+    "name": "Katana Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "737373": {
+    "name": "Katana Bokuto",
+    "explorer": "api.etherscan.io"
+  },
+  "1329": {
+    "name": "Sei Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "1328": {
+    "name": "Sei Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "988": {
+    "name": "Stable Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "2201": {
+    "name": "Stable Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "9745": {
+    "name": "Plasma Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "9746": {
+    "name": "Plasma Testnet",
+    "explorer": "api.etherscan.io"
+  },
+  "4326": {
+    "name": "MegaETH Mainnet",
+    "explorer": "api.etherscan.io"
+  },
+  "6343": {
+    "name": "MegaETH Testnet",
+    "explorer": "api.etherscan.io"
   }
 }
