@@ -1,0 +1,99 @@
+[
+  {
+    "name": "usdt_transfer",
+    "txHash": "0x0ef9613d367143008f7fd81277a692969451677d81fcd885ee0c7e0d5f64b907",
+    "contractAddress": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "functionSignature": "transfer(address,uint256)",
+    "calldata": "0xa9059cbb0000000000000000000000003b6dcfde35e53fb7dca8571f23286631b5123c5b000000000000000000000000000000000000000000000000000000000000000a",
+    "minimalAbi": [
+      {
+        "type": "function",
+        "name": "transfer",
+        "inputs": [
+          { "name": "_to", "type": "address" },
+          { "name": "_value", "type": "uint256" }
+        ],
+        "outputs": []
+      }
+    ]
+  },
+  {
+    "name": "uniswap_v2_swap_exact_eth_for_tokens",
+    "txHash": "0x0a700f6e946b8df005cba6c60ce2e9947d794000b1e526e856320a2916604962",
+    "contractAddress": "0x7a250d5630b4cf539739df2c5dacb4c659f2488d",
+    "functionSignature": "swapExactETHForTokens(uint256,address[],address,uint256)",
+    "calldata": "0x7ff36ab50000000000000000000000000000000000000000000000000000000000013a8a0000000000000000000000000000000000000000000000000000000000000080000000000000000000000000b557ba13d1681ca32416981a79ceb837858f2cae0000000000000000000000000000000000000000000000000000000068a23ce90000000000000000000000000000000000000000000000000000000000000002000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc20000000000000000000000004ff23cf2804e777c233890119b881cab7fd60652",
+    "minimalAbi": [
+      {
+        "type": "function",
+        "name": "swapExactETHForTokens",
+        "inputs": [
+          { "name": "amountOutMin", "type": "uint256" },
+          { "name": "path", "type": "address[]" },
+          { "name": "to", "type": "address" },
+          { "name": "deadline", "type": "uint256" }
+        ],
+        "outputs": [
+          { "name": "amounts", "type": "uint256[]" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "multicall3_aggregate3",
+    "txHash": "0x3b6641ecf791c356bead0eec082195808f7bfee74c1d51e1939a62e85ff81b0e",
+    "contractAddress": "0xca11bde05977b3631167028862be2a173976ca11",
+    "functionSignature": "aggregate3((address,bool,bytes)[])",
+    "calldata": "0x82ad56cb00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000002000000000000000000000000006ef1dcf87e419c48b94a331b252819fadbd63ef000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000084b2406d9400000000000000000000000077a5eef319e23615b848a09ebd151744547b959c000000000000000000000000000000000000000000000000000000000000001ba303f2c3aa1c6febc7e65e9a9f9340d5bc7bbf6bc00e82b78e922598ddbc43f7023173406ae6a98027234f604ef038adbe1a50df918f7d377b2e5a3f1823b05400000000000000000000000000000000000000000000000000000000",
+    "minimalAbi": [
+      {
+        "type": "function",
+        "name": "aggregate3",
+        "inputs": [
+          {
+            "name": "calls",
+            "type": "tuple[]",
+            "components": [
+              { "name": "target", "type": "address" },
+              { "name": "allowFailure", "type": "bool" },
+              { "name": "callData", "type": "bytes" }
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "returnData",
+            "type": "tuple[]",
+            "components": [
+              { "name": "success", "type": "bool" },
+              { "name": "returnData", "type": "bytes" }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "usdc_permit",
+    "txHash": "0xb83da5ca3f60179ae7f00a9dd20aae99347f6794b3aa61d9622dbfac505b67ae",
+    "contractAddress": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "functionSignature": "permit(address,address,uint256,uint256,uint8,bytes32,bytes32)",
+    "calldata": "0xd505accf00000000000000000000000081573929c0618545d686210b3b8e678f18ee135000000000000000000000000036e36c2df35331a515b81d6dcdd2a957d91937af000000000000000000000000000000000000000000000000000000000e4513090000000000000000000000000000000000000000000000000000000069a9d3bd000000000000000000000000000000000000000000000000000000000000001b15b1a28dd6add80bd4f821f5cb9df2fbe917b278c2e5ce9f25d2bf99802951147687ccedd82b56695030066af68fdede05c3505efd9d778feac3cf91f1de2c21",
+    "minimalAbi": [
+      {
+        "type": "function",
+        "name": "permit",
+        "inputs": [
+          { "name": "owner", "type": "address" },
+          { "name": "spender", "type": "address" },
+          { "name": "value", "type": "uint256" },
+          { "name": "deadline", "type": "uint256" },
+          { "name": "v", "type": "uint8" },
+          { "name": "r", "type": "bytes32" },
+          { "name": "s", "type": "bytes32" }
+        ],
+        "outputs": []
+      }
+    ]
+  }
+]
