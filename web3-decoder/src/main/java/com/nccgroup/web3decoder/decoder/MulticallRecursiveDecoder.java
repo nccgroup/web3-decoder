@@ -46,10 +46,10 @@ public final class MulticallRecursiveDecoder {
     }
 
     public static boolean isSupportedMulticall(String target, String functionSignature) {
-        if (target == null || functionSignature == null) {
+        if (functionSignature == null) {
             return false;
         }
-        return MULTICALL3_ADDRESS.equalsIgnoreCase(target) && SUPPORTED_MULTICALL_FUNCTIONS.contains(functionSignature);
+        return SUPPORTED_MULTICALL_FUNCTIONS.contains(functionSignature);
     }
 
     public static List<Map<String, Object>> decodeNestedCalls(

@@ -18,6 +18,7 @@ public class CachedAbis {
     private final MontoyaApi api;
     private final Logging logging;
     private final PersistedObject cachedAbisPO;
+    private volatile boolean loggingDisabled;
 
     /**
      * Constructs the CachedABIs manager.
@@ -137,22 +138,32 @@ public class CachedAbis {
     }
 
     private void safeLogToOutput(String message) {
+        if (loggingDisabled) {
+            return;
+        }
         try {
-            if (logging != null) {
-                logging.logToOutput(message);
+            Logging activeLogger = logging;
+            if (activeLogger != null) {
+                activeLogger.logToOutput(message);
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             // Ignore logging failures to keep UI operations stable.
+            loggingDisabled = true;
         }
     }
 
     private void safeLogToError(String message) {
+        if (loggingDisabled) {
+            return;
+        }
         try {
-            if (logging != null) {
-                logging.logToError(message);
+            Logging activeLogger = logging;
+            if (activeLogger != null) {
+                activeLogger.logToError(message);
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             // Ignore logging failures to keep UI operations stable.
+            loggingDisabled = true;
         }
     }
 

@@ -96,7 +96,7 @@ class MulticallRecursiveDecoderTest {
     }
 
     @Test
-    @DisplayName("Does not decode when target is not Multicall3")
+    @DisplayName("Decodes supported multicall signatures regardless of target address")
     void testNonMulticallTarget() {
         List<Map<String, Object>> nested = MulticallRecursiveDecoder.decodeNestedCalls(
                 "0x1234",
@@ -106,8 +106,8 @@ class MulticallRecursiveDecoderTest {
                 (target, callData) -> decoded("foo()", Map.of())
         );
 
-        assertTrue(nested.isEmpty());
-        assertFalse(MulticallRecursiveDecoder.isSupportedMulticall("0x1234", "aggregate3((address,bool,bytes)[])"));
+        assertEquals(1, nested.size());
+        assertTrue(MulticallRecursiveDecoder.isSupportedMulticall("0x1234", "aggregate3((address,bool,bytes)[])"));
     }
 
     private static void assertExtracts(String signature, List<List<Object>> calls) {
