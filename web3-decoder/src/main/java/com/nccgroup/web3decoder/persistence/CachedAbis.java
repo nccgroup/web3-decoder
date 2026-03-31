@@ -41,7 +41,7 @@ public class CachedAbis {
         if (persistedObject == null) {
             persistedObject = PersistedObject.persistedObject();
             api.persistence().extensionData().setChildObject(CACHED_ABIS_KEY, persistedObject);
-            logging.logToOutput("Initialized cached_ABIs PersistedObject.");
+            safeLogToOutput("Initialized cached_ABIs PersistedObject.");
         }
         return persistedObject;
     }
@@ -59,7 +59,7 @@ public class CachedAbis {
         if (abiObject != null) {
             String abi = abiObject.getString("abi");
             if (abi != null && !abi.isEmpty()) {
-                logging.logToOutput("Retrieved ABI from cache for key: " + key);
+                safeLogToOutput("Retrieved ABI from cache for key: " + key);
                 return abi;
             }
         }
@@ -79,7 +79,7 @@ public class CachedAbis {
         PersistedObject abiObject = PersistedObject.persistedObject();
         abiObject.setString("abi", abi);
         cachedAbisPO.setChildObject(key, abiObject);
-        logging.logToOutput("Saved ABI to cache for key: " + key);
+        safeLogToOutput("Saved ABI to cache for key: " + key);
     }
 
     /**
@@ -93,7 +93,7 @@ public class CachedAbis {
         PersistedObject abiObject = cachedAbisPO.getChildObject(key);
         if (abiObject != null) {
             cachedAbisPO.deleteChildObject(key);
-            logging.logToOutput("Removed ABI from cache for key: " + key);
+            safeLogToOutput("Removed ABI from cache for key: " + key);
         }
     }
 
@@ -114,14 +114,14 @@ public class CachedAbis {
                     String contractAddress = parts[1];
                     cachedABIsList.add(new ABIEntry(chainId, contractAddress));
                 } catch (NumberFormatException e) {
-                    logging.logToError("Invalid cache key format: " + key);
+                    safeLogToError("Invalid cache key format: " + key);
                 }
             } else {
-                logging.logToError("Invalid cache key structure: " + key);
+                safeLogToError("Invalid cache key structure: " + key);
             }
         }
 
-        logging.logToOutput("Retrieved all cached ABIs. Total cached ABIs: " + cachedABIsList.size());
+        safeLogToOutput("Retrieved all cached ABIs. Total cached ABIs: " + cachedABIsList.size());
         return cachedABIsList;
     }
 
@@ -134,6 +134,26 @@ public class CachedAbis {
      */
     private String generateCacheKey(int chainId, String contractAddress) {
         return chainId + "_" + contractAddress.toLowerCase();
+    }
+
+    private void safeLogToOutput(String message) {
+        try {
+            if (logging != null) {
+                logging.logToOutput(message);
+            }
+        } catch (Exception ignored) {
+            // Ignore logging failures to keep UI operations stable.
+        }
+    }
+
+    private void safeLogToError(String message) {
+        try {
+            if (logging != null) {
+                logging.logToError(message);
+            }
+        } catch (Exception ignored) {
+            // Ignore logging failures to keep UI operations stable.
+        }
     }
 
     /**
