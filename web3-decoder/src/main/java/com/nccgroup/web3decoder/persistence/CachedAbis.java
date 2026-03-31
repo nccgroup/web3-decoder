@@ -2,7 +2,6 @@ package com.nccgroup.web3decoder.persistence;
 
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.persistence.PersistedObject;
-import burp.api.montoya.logging.Logging;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,9 +15,7 @@ public class CachedAbis {
     private static final String CACHED_ABIS_KEY = "cached_ABIs";
 
     private final MontoyaApi api;
-    private final Logging logging;
     private final PersistedObject cachedAbisPO;
-    private volatile boolean loggingDisabled;
 
     /**
      * Constructs the CachedABIs manager.
@@ -27,7 +24,6 @@ public class CachedAbis {
      */
     public CachedAbis(MontoyaApi api) {
         this.api = api;
-        this.logging = api.logging();
         this.cachedAbisPO = initializeCachedAbisPersistedObject();
     }
 
@@ -138,33 +134,13 @@ public class CachedAbis {
     }
 
     private void safeLogToOutput(String message) {
-        if (loggingDisabled) {
-            return;
-        }
-        try {
-            Logging activeLogger = logging;
-            if (activeLogger != null) {
-                activeLogger.logToOutput(message);
-            }
-        } catch (Throwable ignored) {
-            // Ignore logging failures to keep UI operations stable.
-            loggingDisabled = true;
-        }
+        // Disabled: Burp logging proxy may throw NullPointerException in some UI lifecycle paths.
+        // Cache operations must remain stable even when logging backend is unavailable.
     }
 
     private void safeLogToError(String message) {
-        if (loggingDisabled) {
-            return;
-        }
-        try {
-            Logging activeLogger = logging;
-            if (activeLogger != null) {
-                activeLogger.logToError(message);
-            }
-        } catch (Throwable ignored) {
-            // Ignore logging failures to keep UI operations stable.
-            loggingDisabled = true;
-        }
+        // Disabled: Burp logging proxy may throw NullPointerException in some UI lifecycle paths.
+        // Cache operations must remain stable even when logging backend is unavailable.
     }
 
     /**
