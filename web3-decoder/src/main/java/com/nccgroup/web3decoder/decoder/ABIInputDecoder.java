@@ -3,8 +3,14 @@ package com.nccgroup.web3decoder.decoder;
 
 import com.fasterxml.jackson.core.type.TypeReference;  // Jackson for ABI JSON parsing
 import com.fasterxml.jackson.databind.ObjectMapper;
+import net.bytebuddy.ByteBuddy;
+import net.bytebuddy.description.modifier.Visibility;
+import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
+import net.bytebuddy.implementation.FixedValue;
+import net.bytebuddy.implementation.MethodCall;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.FunctionReturnDecoder;
+import org.web3j.abi.TypeReference.StaticArrayTypeReference;
 import org.web3j.abi.datatypes.*;
 import org.web3j.abi.datatypes.generated.*;
 import org.web3j.crypto.Hash;
@@ -19,8 +25,12 @@ import java.util.*;
 
 public class ABIInputDecoder {
 
+    private static final String TYPE_TUPLE = "tuple";
+    private static final Map<String, Class<? extends Type>> STRUCT_CLASS_CACHE = new HashMap<>();
+
     // Method to decode input data given the ABI JSON and the input data
     public static Map<String, Object> decodeInput(String abiJson, String inputData) throws Exception {
+        validateMethodInputData(inputData);
         ObjectMapper objectMapper = new ObjectMapper();
         List<Map<String, Object>> abiList = objectMapper.readValue(abiJson, new TypeReference<List<Map<String, Object>>>() {});
     
@@ -118,7 +128,7 @@ public class ABIInputDecoder {
 
         List<Map<String, Object>> inputs = (List<Map<String, Object>>) functionDefinition.get("inputs");
         for (int i = 0; i < inputs.size(); i++) {
-            signatureBuilder.append(inputs.get(i).get("type"));
+            signatureBuilder.append(buildCanonicalType(inputs.get(i)));
             if (i < inputs.size() - 1) {
                 signatureBuilder.append(",");
             }
@@ -140,8 +150,7 @@ public class ABIInputDecoder {
         List<Map<String, Object>> inputs = (List<Map<String, Object>>) functionDefinition.get("inputs");
 
         for (Map<String, Object> input : inputs) {
-            String type = (String) input.get("type");
-            org.web3j.abi.TypeReference<?> typeReference = getTypeReference(type, abiList); // Pass ABI list for struct handling
+            org.web3j.abi.TypeReference<?> typeReference = getTypeReference(input, abiList);
             parameterTypes.add(typeReference);
         }
 
@@ -149,35 +158,26 @@ public class ABIInputDecoder {
     }
 
     // Convert Solidity types to TypeReference instances
-    private static org.web3j.abi.TypeReference<?> getTypeReference(String solidityType, List<Map<String, Object>> abiList) throws ClassNotFoundException {
-        if (solidityType.equals("address")) {
-            return new org.web3j.abi.TypeReference<Address>() {};
-        } else if (solidityType.equals("bool")) {
-            return new org.web3j.abi.TypeReference<Bool>() {};
-        } else if (solidityType.startsWith("uint")) {
-            return new org.web3j.abi.TypeReference<Uint>() {};
-        } else if (solidityType.startsWith("int")) {
-            return new org.web3j.abi.TypeReference<Int>() {};
-        } else if (solidityType.equals("string")) {
-            return new org.web3j.abi.TypeReference<Utf8String>() {};
-        } else if (solidityType.equals("bytes")) {
-            return new org.web3j.abi.TypeReference<DynamicBytes>() {};
-        } else if (solidityType.startsWith("bytes") && !solidityType.equals("bytes")) {
+    private static org.web3j.abi.TypeReference<?> getTypeReference(Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        String solidityType = normalizeSolidityType((String) parameterDefinition.get("type"));
+
+        if (solidityType.endsWith("[]") || solidityType.matches("^.*\\[\\d+\\]$")) {
+            return getArrayTypeReference(parameterDefinition, abiList);
+        } else if (solidityType.startsWith(TYPE_TUPLE) || isStruct(solidityType, abiList)) {
+            return org.web3j.abi.TypeReference.create(getStructClass(parameterDefinition, abiList));
+        }
+
+        if (solidityType.startsWith("bytes") && !solidityType.equals("bytes")) {
             int size = Integer.parseInt(solidityType.substring(5));
             return getBytesTypeReference(size);
-        } else if (solidityType.endsWith("[]") || solidityType.matches("^.*\\[\\d+\\]$")) {
-            // Handle arrays
-            return getArrayTypeReference(solidityType, abiList);
-        } else if (isStruct(solidityType, abiList)) {
-            // Handle struct
-            return getStructTypeReference(solidityType, abiList);
-        } else {
-            throw new ClassNotFoundException("Type not supported: " + solidityType);
         }
+
+        return org.web3j.abi.TypeReference.makeTypeReference(solidityType);
     }
 
     // Updated method to handle array type references
-    private static org.web3j.abi.TypeReference<?> getArrayTypeReference(String solidityType, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+    private static org.web3j.abi.TypeReference<?> getArrayTypeReference(Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        String solidityType = normalizeSolidityType((String) parameterDefinition.get("type"));
         String baseType;
         int arraySize = -1; // -1 indicates dynamic array
 
@@ -194,33 +194,29 @@ public class ABIInputDecoder {
             throw new ClassNotFoundException("Invalid array type: " + solidityType);
         }
 
-        final org.web3j.abi.TypeReference<?> baseTypeReference = getTypeReference(baseType, abiList);
+        Map<String, Object> baseTypeDefinition = cloneParameterDefinition(parameterDefinition);
+        baseTypeDefinition.put("type", baseType);
+
+        final org.web3j.abi.TypeReference<?> baseTypeReference = getTypeReference(baseTypeDefinition, abiList);
 
         if (arraySize == -1) {
-            // Dynamic array
-            final java.lang.reflect.Type arrayType = new ParameterizedTypeImpl(DynamicArray.class, baseTypeReference.getType());
-
             return new org.web3j.abi.TypeReference<DynamicArray<?>>() {
                 @Override
                 public java.lang.reflect.Type getType() {
-                    return arrayType;
+                    return new ParameterizedTypeImpl(DynamicArray.class, baseTypeReference.getType());
                 }
             };
         } else {
-            // Fixed-size array
-            Class<?> arrayClass;
-            try {
-                arrayClass = Class.forName("org.web3j.abi.datatypes.generated.StaticArray" + arraySize);
-            } catch (ClassNotFoundException e) {
-                throw new RuntimeException("StaticArray" + arraySize + " not supported.");
-            }
+            Class<? extends StaticArray> arrayClass = (Class<? extends StaticArray>) loadGeneratedClass(
+                    "org.web3j.abi.datatypes.generated.StaticArray",
+                    arraySize,
+                    "StaticArray" + arraySize + " not supported."
+            );
 
-            final java.lang.reflect.Type arrayType = new ParameterizedTypeImpl(arrayClass, baseTypeReference.getType());
-
-            return new org.web3j.abi.TypeReference<StaticArray<?>>() {
+            return new StaticArrayTypeReference<StaticArray<?>>(arraySize) {
                 @Override
                 public java.lang.reflect.Type getType() {
-                    return arrayType;
+                    return new ParameterizedTypeImpl(arrayClass, baseTypeReference.getType());
                 }
             };
         }
@@ -250,34 +246,38 @@ public class ABIInputDecoder {
         public java.lang.reflect.Type getOwnerType() {
             return null;
         }
+
+        @Override
+        public String getTypeName() {
+            StringBuilder builder = new StringBuilder(((Class<?>) rawType).getName());
+            if (typeArguments.length > 0) {
+                builder.append("<");
+                for (int i = 0; i < typeArguments.length; i++) {
+                    builder.append(typeArguments[i].getTypeName());
+                    if (i < typeArguments.length - 1) {
+                        builder.append(", ");
+                    }
+                }
+                builder.append(">");
+            }
+            return builder.toString();
+        }
     }
 
     // Utility method to get fixed-size bytes type reference
     private static org.web3j.abi.TypeReference<?> getBytesTypeReference(int size) throws ClassNotFoundException {
-        switch (size) {
-            case 1:
-                return new org.web3j.abi.TypeReference<Bytes1>() {};
-            case 2:
-                return new org.web3j.abi.TypeReference<Bytes2>() {};
-            case 3:
-                return new org.web3j.abi.TypeReference<Bytes3>() {};
-            case 4:
-                return new org.web3j.abi.TypeReference<Bytes4>() {};
-            case 5:
-                return new org.web3j.abi.TypeReference<Bytes5>() {};
-            case 6:
-                return new org.web3j.abi.TypeReference<Bytes6>() {};
-            case 7:
-                return new org.web3j.abi.TypeReference<Bytes7>() {};
-            case 8:
-                return new org.web3j.abi.TypeReference<Bytes8>() {};
-            case 16:
-                return new org.web3j.abi.TypeReference<Bytes16>() {};
-            case 32:
-                return new org.web3j.abi.TypeReference<Bytes32>() {};
-            default:
-                throw new ClassNotFoundException("Bytes" + size + " not supported.");
+        if (size < 1 || size > 32) {
+            throw new ClassNotFoundException("Bytes" + size + " not supported.");
         }
+
+        Class<?> bytesClass = loadGeneratedClass("org.web3j.abi.datatypes.generated.Bytes", size, "Bytes" + size + " not supported.");
+
+        return new org.web3j.abi.TypeReference<Type>() {
+            @Override
+            public java.lang.reflect.Type getType() {
+                return bytesClass;
+            }
+        };
     }
 
     // Utility method to check if a type is a struct by looking it up in the ABI list
@@ -288,30 +288,6 @@ public class ABIInputDecoder {
             }
         }
         return false;
-    }
-
-    // Utility method to handle struct type references
-    private static org.web3j.abi.TypeReference<?> getStructTypeReference(String solidityType, List<Map<String, Object>> abiList) throws ClassNotFoundException {
-        // Find the struct definition in the ABI list
-        for (Map<String, Object> abiDefinition : abiList) {
-            if ("struct".equals(abiDefinition.get("type")) && solidityType.equals(abiDefinition.get("name"))) {
-                // Get struct fields and decode each one
-                List<org.web3j.abi.TypeReference<?>> structFields = new ArrayList<>();
-                List<Map<String, Object>> fields = (List<Map<String, Object>>) abiDefinition.get("components");
-                for (Map<String, Object> field : fields) {
-                    String fieldType = (String) field.get("type");
-                    structFields.add(getTypeReference(fieldType, abiList));
-                }
-                final java.lang.reflect.Type structType = new ParameterizedTypeImpl(DynamicStruct.class, structFields.stream().map(org.web3j.abi.TypeReference::getType).toArray(java.lang.reflect.Type[]::new));
-                return new org.web3j.abi.TypeReference<DynamicStruct>() {
-                    @Override
-                    public java.lang.reflect.Type getType() {
-                        return structType;
-                    }
-                };
-            }
-        }
-        throw new ClassNotFoundException("Struct " + solidityType + " not found.");
     }
 
     // encode input data
@@ -358,14 +334,13 @@ public class ABIInputDecoder {
 
         for (Map<String, Object> input : inputs) {
             String name = (String) input.get("name");
-            String type = (String) input.get("type");
             Object value = args.get(name);
 
             if (value == null) {
                 throw new IllegalArgumentException("Argument " + name + " is missing.");
             }
 
-            Type parameter = getTypeInstance(type, value, abiList);
+            Type parameter = getTypeInstance(input, value, abiList);
             inputParameters.add(parameter);
         }
 
@@ -373,8 +348,16 @@ public class ABIInputDecoder {
     }
 
     // Convert Solidity types to Type instances
-    private static Type getTypeInstance(String solidityType, Object value, List<Map<String, Object>> abiList) throws ClassNotFoundException {
-        if ("address".equals(solidityType)) {
+    private static Type getTypeInstance(Map<String, Object> parameterDefinition, Object value, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        String solidityType = normalizeSolidityType((String) parameterDefinition.get("type"));
+        if (solidityType.endsWith("[]") || solidityType.matches("^.*\\[\\d+\\]$")) {
+            // Handle arrays
+            return getArrayTypeInstance(parameterDefinition, value, abiList);
+        } else if (solidityType.startsWith(TYPE_TUPLE) || isStruct(solidityType, abiList)) {
+            // Handle structs
+            Map<String, Object> valueMap = (Map<String, Object>) value;
+            return getStructTypeInstance(parameterDefinition, valueMap, abiList);
+        } else if ("address".equals(solidityType)) {
             return new Address((String) value);
         } else if ("bool".equals(solidityType)) {
             return new Bool(Boolean.parseBoolean(value.toString()));
@@ -391,20 +374,14 @@ public class ABIInputDecoder {
         } else if (solidityType.startsWith("bytes") && !"bytes".equals(solidityType)) {
             int size = Integer.parseInt(solidityType.substring(5));
             return getBytesTypeInstance(size, value);
-        } else if (solidityType.endsWith("[]") || solidityType.matches("^.*\\[\\d+\\]$")) {
-            // Handle arrays
-            return getArrayTypeInstance(solidityType, value, abiList);
-        } else if (isStruct(solidityType, abiList)) {
-            // Handle structs
-            Map<String, Object> valueMap = (Map<String, Object>) value;
-            return getStructTypeInstance(solidityType, valueMap, abiList);
         } else {
             throw new ClassNotFoundException("Type not supported: " + solidityType);
         }
     }
 
     // Utility method to handle array type instances
-    private static Type<?> getArrayTypeInstance(String solidityType, Object value, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+    private static Type<?> getArrayTypeInstance(Map<String, Object> parameterDefinition, Object value, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        String solidityType = normalizeSolidityType((String) parameterDefinition.get("type"));
         String baseType;
         int arraySize = -1; // -1 indicates dynamic array
 
@@ -424,8 +401,11 @@ public class ABIInputDecoder {
         List<?> valueList = (List<?>) value;
         List<Type> arrayElements = new ArrayList<>();
 
+        Map<String, Object> baseTypeDefinition = cloneParameterDefinition(parameterDefinition);
+        baseTypeDefinition.put("type", baseType);
+
         for (Object elem : valueList) {
-            arrayElements.add(getTypeInstance(baseType, elem, abiList));
+            arrayElements.add(getTypeInstance(baseTypeDefinition, elem, abiList));
         }
 
         if (arraySize == -1) {
@@ -438,9 +418,9 @@ public class ABIInputDecoder {
             // Get the correct StaticArrayN class
             Class<?> staticArrayClass;
             try {
-                staticArrayClass = Class.forName("org.web3j.abi.datatypes.generated.StaticArray" + arraySize);
+                staticArrayClass = loadGeneratedClass("org.web3j.abi.datatypes.generated.StaticArray", arraySize, "StaticArray" + arraySize + " not supported.");
             } catch (ClassNotFoundException e) {
-                throw new RuntimeException("StaticArray" + arraySize + " not supported.");
+                throw new RuntimeException("StaticArray" + arraySize + " not supported.", e);
             }
 
             // Get the constructor that accepts a List of Type
@@ -506,53 +486,34 @@ public class ABIInputDecoder {
 
     // Utility method to get fixed-size bytes type instance
     private static Type getBytesTypeInstance(int size, Object value) throws ClassNotFoundException {
+        if (size < 1 || size > 32) {
+            throw new ClassNotFoundException("Bytes" + size + " not supported.");
+        }
+
         byte[] bytesValue = Numeric.hexStringToByteArray((String) value);
-        switch (size) {
-            case 1:
-                return new Bytes1(bytesValue);
-            case 2:
-                return new Bytes2(bytesValue);
-            case 3:
-                return new Bytes3(bytesValue);
-            case 4:
-                return new Bytes4(bytesValue);
-            case 5:
-                return new Bytes5(bytesValue);
-            case 6:
-                return new Bytes6(bytesValue);
-            case 7:
-                return new Bytes7(bytesValue);
-            case 8:
-                return new Bytes8(bytesValue);
-            case 16:
-                return new Bytes16(bytesValue);
-            case 32:
-                return new Bytes32(bytesValue);
-            default:
-                throw new ClassNotFoundException("Bytes" + size + " not supported.");
+        try {
+            Class<?> bytesClass = loadGeneratedClass("org.web3j.abi.datatypes.generated.Bytes", size, "Bytes" + size + " not supported.");
+            Constructor<?> constructor = bytesClass.getConstructor(byte[].class);
+            return (Type) constructor.newInstance(bytesValue);
+        } catch (NoSuchMethodException | InstantiationException | IllegalAccessException | InvocationTargetException e) {
+            throw new RuntimeException("Bytes" + size + " not supported.", e);
         }
     }
 
     // Utility method to handle struct type instances
-    private static Type getStructTypeInstance(String solidityType, Map<String, Object> value, List<Map<String, Object>> abiList) throws ClassNotFoundException {
-        // Find the struct definition in the ABI list
-        for (Map<String, Object> abiDefinition : abiList) {
-            if ("struct".equals(abiDefinition.get("type")) && solidityType.equals(abiDefinition.get("name"))) {
-                List<Map<String, Object>> components = (List<Map<String, Object>>) abiDefinition.get("components");
-                List<Type> structFields = new ArrayList<>();
-                for (Map<String, Object> component : components) {
-                    String fieldName = (String) component.get("name");
-                    String fieldType = (String) component.get("type");
-                    Object fieldValue = value.get(fieldName);
-                    if (fieldValue == null) {
-                        throw new IllegalArgumentException("Field " + fieldName + " is missing in struct " + solidityType);
-                    }
-                    structFields.add(getTypeInstance(fieldType, fieldValue, abiList));
-                }
-                return new DynamicStruct(structFields.toArray(new Type[0]));
+    private static Type getStructTypeInstance(Map<String, Object> parameterDefinition, Map<String, Object> value, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        String solidityType = normalizeSolidityType((String) parameterDefinition.get("type"));
+        List<Map<String, Object>> components = getStructComponents(parameterDefinition, abiList);
+        List<Type> structFields = new ArrayList<>();
+        for (Map<String, Object> component : components) {
+            String fieldName = (String) component.get("name");
+            Object fieldValue = value.get(fieldName);
+            if (fieldValue == null) {
+                throw new IllegalArgumentException("Field " + fieldName + " is missing in struct " + solidityType);
             }
+            structFields.add(getTypeInstance(component, fieldValue, abiList));
         }
-        throw new ClassNotFoundException("Struct " + solidityType + " not found.");
+        return instantiateStruct(getStructClass(parameterDefinition, abiList), structFields);
     }
 
     /**
@@ -621,12 +582,179 @@ public class ABIInputDecoder {
         List<Map<String, Object>> outputs = (List<Map<String, Object>>) functionDefinition.get("outputs");
 
         for (Map<String, Object> output : outputs) {
-            String type = (String) output.get("type");
-            org.web3j.abi.TypeReference<?> typeReference = getTypeReference(type, abiList);
+            org.web3j.abi.TypeReference<?> typeReference = getTypeReference(output, abiList);
             parameterTypes.add(typeReference);
         }
 
         return parameterTypes;
+    }
+
+    private static void validateMethodInputData(String inputData) {
+        if (inputData == null || !inputData.startsWith("0x") || inputData.length() < 10) {
+            throw new IllegalArgumentException("Input data must start with 0x and include a 4-byte selector.");
+        }
+    }
+
+    private static String normalizeSolidityType(String solidityType) {
+        if ("uint".equals(solidityType)) {
+            return "uint256";
+        }
+        if ("int".equals(solidityType)) {
+            return "int256";
+        }
+        return solidityType;
+    }
+
+    private static String buildCanonicalType(Map<String, Object> parameterDefinition) {
+        String type = normalizeSolidityType((String) parameterDefinition.get("type"));
+        if (type.startsWith(TYPE_TUPLE)) {
+            String suffix = type.substring(TYPE_TUPLE.length());
+            List<Map<String, Object>> components = (List<Map<String, Object>>) parameterDefinition.get("components");
+            if (components == null || components.isEmpty()) {
+                throw new IllegalArgumentException("Tuple type is missing components.");
+            }
+
+            StringBuilder builder = new StringBuilder("(");
+            for (int i = 0; i < components.size(); i++) {
+                builder.append(buildCanonicalType(components.get(i)));
+                if (i < components.size() - 1) {
+                    builder.append(",");
+                }
+            }
+            builder.append(")");
+            builder.append(suffix);
+            return builder.toString();
+        }
+        return type;
+    }
+
+    private static List<Map<String, Object>> getStructComponents(Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        List<Map<String, Object>> components = (List<Map<String, Object>>) parameterDefinition.get("components");
+        if (components != null && !components.isEmpty()) {
+            return components;
+        }
+
+        String solidityType = normalizeSolidityType((String) parameterDefinition.get("type"));
+        for (Map<String, Object> abiDefinition : abiList) {
+            if ("struct".equals(abiDefinition.get("type")) && solidityType.equals(abiDefinition.get("name"))) {
+                return (List<Map<String, Object>>) abiDefinition.get("components");
+            }
+        }
+
+        throw new ClassNotFoundException("Struct " + solidityType + " not found.");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Class<? extends Type> getStructClass(Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        String canonicalType = buildCanonicalType(parameterDefinition);
+        Class<? extends Type> cachedClass = STRUCT_CLASS_CACHE.get(canonicalType);
+        if (cachedClass != null) {
+            return cachedClass;
+        }
+
+        List<Map<String, Object>> components = getStructComponents(parameterDefinition, abiList);
+        Class<?>[] constructorParameterTypes = new Class<?>[components.size()];
+        for (int i = 0; i < components.size(); i++) {
+            constructorParameterTypes[i] = getTypeReference(components.get(i), abiList).getClassType();
+        }
+
+        Class<? extends Type> superClass = isDynamicStruct(components, abiList) ? DynamicStruct.class : StaticStruct.class;
+        String className = ABIInputDecoder.class.getName() + "$GeneratedStruct$" + Numeric.cleanHexPrefix(Hash.sha3String(canonicalType)).substring(0, 16);
+
+        try {
+            Class<? extends Type> generatedClass = (Class<? extends Type>) new ByteBuddy()
+                    .subclass(superClass)
+                    .name(className)
+                    .defineMethod("getTypeAsString", String.class, Visibility.PUBLIC)
+                    .intercept(FixedValue.value(canonicalType))
+                    .defineConstructor(Visibility.PUBLIC)
+                    .withParameters(constructorParameterTypes)
+                    .intercept(MethodCall.invoke(superClass.getConstructor(Type[].class)).onSuper().withArgumentArray())
+                    .make()
+                    .load(ABIInputDecoder.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION)
+                    .getLoaded();
+            STRUCT_CLASS_CACHE.put(canonicalType, generatedClass);
+            return generatedClass;
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Failed to generate struct type for " + canonicalType, e);
+        }
+    }
+
+    private static boolean isDynamicStruct(List<Map<String, Object>> components, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        for (Map<String, Object> component : components) {
+            if (isDynamicType(component, abiList)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isDynamicType(Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
+        String solidityType = normalizeSolidityType((String) parameterDefinition.get("type"));
+        if ("bytes".equals(solidityType) || "string".equals(solidityType)) {
+            return true;
+        }
+        if (solidityType.endsWith("[]")) {
+            return true;
+        }
+        if (solidityType.matches("^.*\\[\\d+\\]$")) {
+            String baseType = solidityType.substring(0, solidityType.indexOf('['));
+            Map<String, Object> baseTypeDefinition = cloneParameterDefinition(parameterDefinition);
+            baseTypeDefinition.put("type", baseType);
+            return isDynamicType(baseTypeDefinition, abiList);
+        }
+        if (solidityType.startsWith(TYPE_TUPLE) || isStruct(solidityType, abiList)) {
+            return isDynamicStruct(getStructComponents(parameterDefinition, abiList), abiList);
+        }
+        return false;
+    }
+
+    private static Type instantiateStruct(Class<? extends Type> structClass, List<Type> structFields) {
+        try {
+            Class<?>[] parameterTypes = structFields.stream().map(Type::getClass).toArray(Class<?>[]::new);
+            Constructor<?> constructor = structClass.getConstructor(parameterTypes);
+            return (Type) constructor.newInstance(structFields.toArray());
+        } catch (NoSuchMethodException e) {
+            for (Constructor<?> constructor : structClass.getConstructors()) {
+                if (constructor.getParameterCount() != structFields.size()) {
+                    continue;
+                }
+                Class<?>[] parameterTypes = constructor.getParameterTypes();
+                boolean matches = true;
+                for (int i = 0; i < parameterTypes.length; i++) {
+                    if (!parameterTypes[i].isAssignableFrom(structFields.get(i).getClass())) {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches) {
+                    try {
+                        return (Type) constructor.newInstance(structFields.toArray());
+                    } catch (ReflectiveOperationException reflectionException) {
+                        throw new RuntimeException("Failed to instantiate struct " + structClass.getName(), reflectionException);
+                    }
+                }
+            }
+            throw new RuntimeException("No compatible constructor found for struct " + structClass.getName(), e);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Failed to instantiate struct " + structClass.getName(), e);
+        }
+    }
+
+    private static Map<String, Object> cloneParameterDefinition(Map<String, Object> parameterDefinition) {
+        Map<String, Object> clone = new HashMap<>(parameterDefinition);
+        if (parameterDefinition.containsKey("components")) {
+            clone.put("components", parameterDefinition.get("components"));
+        }
+        return clone;
+    }
+
+    private static Class<?> loadGeneratedClass(String prefix, int suffix, String errorMessage) throws ClassNotFoundException {
+        try {
+            return Class.forName(prefix + suffix);
+        } catch (ClassNotFoundException e) {
+            throw new ClassNotFoundException(errorMessage, e);
+        }
     }
 
     public static void main(String[] args) throws Exception {

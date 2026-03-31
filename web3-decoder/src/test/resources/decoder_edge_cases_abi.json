@@ -1,0 +1,154 @@
+[
+  {
+    "type": "function",
+    "name": "roundTripMixed",
+    "inputs": [
+      { "name": "target", "type": "address" },
+      { "name": "enabled", "type": "bool" },
+      { "name": "note", "type": "string" },
+      { "name": "payload", "type": "bytes" },
+      { "name": "salt", "type": "bytes9" },
+      { "name": "amount", "type": "uint256" },
+      { "name": "delta", "type": "int256" }
+    ],
+    "outputs": [
+      { "name": "accepted", "type": "bool" },
+      { "name": "ticket", "type": "bytes9" }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "aliasNumbers",
+    "inputs": [
+      { "name": "value", "type": "uint" },
+      { "name": "delta", "type": "int" }
+    ],
+    "outputs": [
+      { "name": "sum", "type": "int256" }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "unnamedThings",
+    "inputs": [
+      { "name": "", "type": "uint256" },
+      { "name": "", "type": "address" }
+    ],
+    "outputs": [
+      { "name": "", "type": "bytes" },
+      { "name": "", "type": "bool" }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "setFixedArray",
+    "inputs": [
+      { "name": "values", "type": "uint256[2]" }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "setDynamicArray",
+    "inputs": [
+      { "name": "values", "type": "string[]" }
+    ],
+    "outputs": [
+      { "name": "count", "type": "uint256" }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "setTuple",
+    "inputs": [
+      {
+        "name": "order",
+        "type": "tuple",
+        "components": [
+          { "name": "owner", "type": "address" },
+          { "name": "amount", "type": "uint256" }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "confirmed",
+        "type": "tuple",
+        "components": [
+          { "name": "owner", "type": "address" },
+          { "name": "amount", "type": "uint256" }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "setTupleArray",
+    "inputs": [
+      {
+        "name": "results",
+        "type": "tuple[]",
+        "components": [
+          { "name": "success", "type": "bool" },
+          { "name": "returnData", "type": "bytes" }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "echoed",
+        "type": "tuple[]",
+        "components": [
+          { "name": "success", "type": "bool" },
+          { "name": "returnData", "type": "bytes" }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "setNestedTuple",
+    "inputs": [
+      {
+        "name": "basket",
+        "type": "tuple",
+        "components": [
+          { "name": "owner", "type": "address" },
+          {
+            "name": "detail",
+            "type": "tuple",
+            "components": [
+              { "name": "amount", "type": "uint256" },
+              { "name": "approved", "type": "bool" }
+            ]
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "basket",
+        "type": "tuple",
+        "components": [
+          { "name": "owner", "type": "address" },
+          {
+            "name": "detail",
+            "type": "tuple",
+            "components": [
+              { "name": "amount", "type": "uint256" },
+              { "name": "approved", "type": "bool" }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "badBytes",
+    "inputs": [
+      { "name": "value", "type": "bytes33" }
+    ],
+    "outputs": []
+  }
+]
