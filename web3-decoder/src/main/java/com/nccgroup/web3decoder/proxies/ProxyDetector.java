@@ -9,11 +9,13 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ProxyDetector {
 
     private final MontoyaApi api;
+    private final String jsonRpcUrl;
     private final List<IProxyDetector> detectors = new ArrayList<>();
     private static final Map<String, String> implementationCache = new ConcurrentHashMap<>(); // Shared cache
 
     public ProxyDetector(MontoyaApi api, String jsonRpcUrl) {
         this.api = api;
+        this.jsonRpcUrl = jsonRpcUrl == null ? "" : jsonRpcUrl.trim().toLowerCase();
         // Register the ERC1967ProxyDetector
         registerDetector(new ERC1967ProxyDetector(api, jsonRpcUrl));
         // Register legacy ZeppelinOS/OpenZeppelin UpgradeabilityProxy slot detector
@@ -37,10 +39,11 @@ public class ProxyDetector {
         if (normalizedContractAddress == null) {
             return null;
         }
+        String cacheKey = cacheKey(normalizedContractAddress);
 
         // First, check if the implementation address is already cached
-        if (implementationCache.containsKey(normalizedContractAddress)) {
-            String cachedAddress = implementationCache.get(normalizedContractAddress);
+        if (implementationCache.containsKey(cacheKey)) {
+            String cachedAddress = implementationCache.get(cacheKey);
             return cachedAddress.equals("0x0") ? null : cachedAddress;
         }
 
@@ -50,7 +53,7 @@ public class ProxyDetector {
                 String implementationAddress = detector.getImplementationAddress(normalizedContractAddress);
                 if (implementationAddress != null && !implementationAddress.matches("0x0*")) {
                     // Cache the implementation address
-                    implementationCache.put(normalizedContractAddress, implementationAddress);
+                    implementationCache.put(cacheKey, implementationAddress);
                     return implementationAddress;
                 }
             } catch (Exception e) {
@@ -61,9 +64,13 @@ public class ProxyDetector {
         }
 
         // Cache the result (null) to avoid future attempts
-        implementationCache.put(normalizedContractAddress, "0x0");
+        implementationCache.put(cacheKey, "0x0");
 
         // Return null if no implementation address found
         return null;
+    }
+
+    private String cacheKey(String contractAddress) {
+        return jsonRpcUrl + "|" + contractAddress;
     }
 }

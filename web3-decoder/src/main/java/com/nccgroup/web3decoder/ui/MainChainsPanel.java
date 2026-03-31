@@ -22,6 +22,7 @@ public class MainChainsPanel extends JPanel {
     private final ChainsListPanel chainsListPanel;
     private final CachedAbisListPanel cachedAbisListPanel;
     private final AbiEditorPanel abiEditorPanel;
+    private final CalldataCodecPanel calldataCodecPanel;
 
     /**
      * Constructs the MainChainsPanel.
@@ -38,6 +39,7 @@ public class MainChainsPanel extends JPanel {
         this.chainsListPanel = new ChainsListPanel(api, config);
         this.cachedAbisListPanel = new CachedAbisListPanel(api, config, cachedAbis);
         this.abiEditorPanel = new AbiEditorPanel(api);
+        this.calldataCodecPanel = new CalldataCodecPanel(api, config, cachedAbis);
 
         initializeUI();
         loadData();
@@ -75,8 +77,9 @@ public class MainChainsPanel extends JPanel {
         leftPanel.add(chainsPanelWithTitle);
         leftPanel.add(cachedAbisPanelWithTitle);
 
-        // Add the ABI Editor in the right column
-        JPanel rightPanel = createTitledPanel("ABI Editor", abiEditorPanel);
+        JPanel rightPanel = new JPanel(new GridLayout(2, 1));
+        rightPanel.add(createTitledPanel("ABI Editor", abiEditorPanel));
+        rightPanel.add(createTitledPanel("Calldata Decode / Re-encode", calldataCodecPanel));
 
         // Add both left and right panels to the main layout
         add(leftPanel);
@@ -85,6 +88,7 @@ public class MainChainsPanel extends JPanel {
         // Set AbiSelectionListener
         cachedAbisListPanel.setAbiSelectionListener((chainId, contractAddress, abi) -> {
             abiEditorPanel.setAbi(chainId, contractAddress, abi);
+            calldataCodecPanel.setContext(chainId, contractAddress, abi);
         });
 
         // Set AbiSaveListener
