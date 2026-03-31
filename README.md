@@ -14,21 +14,55 @@ The new interface allows you to manage the chains, block explorers and API keys
 
 The extension caches the downloaded ABIs from the block explorers like etherscan. You can also add them directly from the Web3 tab, obtaining them automatically from the block explorer, or adding them manually.
 
-## Features and TODOs
+## Implemented Features
 
-- [x] Burp EditorTab added to compatible Requests
-- [x] Burp EditorTab added to compatible Responses
-- [x] Decode of `eth_call` JSON-RPC calls
-- [x] Decode of response results from `eth_call`
-- [x] Support for re-encoding of `eth_call` decoded functions
-- [x] Automatic download of the smart contract ABI called from etherscan APIs (if the contract is verified)
-- [x] Decode of function inputs that uses "Delegate Proxy" contracts
-  - [x] ERC1967
-- [x] Manual addition of contract ABIs for contracts that are not verified in etherscan through Burp's interface
-- [x] Support for EVM compatible networks (Polygon, Arbitrum, Fantom, BSC, etc.)
-- [ ] Decode of function inputs called via "Multicall" contracts
-- [ ] Decode of `eth_sendRawTransaction` JSON-RPC calls (and their inner functions)
-- [ ] Support for re-signing a modified decoded rawTransaction (requires input of privateKey)
+- Burp integration
+  - `Web3 Request` editor tab for JSON-RPC requests.
+  - `Web3 Response` editor tab for matching JSON-RPC responses.
+  - Dedicated `Web3` suite tab with chain/ABI/calldata tools.
+- JSON-RPC request decoding
+  - Decodes `eth_call` calldata into `function` + typed `args`.
+  - Supports single-request and batch JSON-RPC payloads.
+  - For batch payloads, each item is reported with status (`decoded`, `skipped`, `error`) and reason when skipped/failed.
+- JSON-RPC response decoding
+  - Decodes `result` for previously decoded `eth_call` requests.
+  - Supports single and batch responses, matching entries by JSON-RPC `id` (or by index fallback).
+- Re-encoding and edit workflow
+  - You can edit decoded arguments in the request editor and write them back to encoded calldata.
+  - Standalone calldata tool can decode and re-encode outside request history.
+- ABI resolution and caching
+  - ABI lookup priority: cached ABI first, then block explorer API (Etherscan-compatible).
+  - Downloaded ABIs are cached automatically for future decodes.
+  - ABI source is tracked (`cache`, `etherscan`, or `4byte`) in decoded output.
+- 4byte fallback decoding
+  - If ABI lookup fails, function selector lookup is performed against `api.4byte.sourcify.dev`.
+  - Synthetic ABI definitions are generated from candidate signatures and used for decode/re-encode flows.
+- Proxy-aware decoding
+  - Detects implementation contracts for delegate proxy patterns and decodes against implementation ABI.
+  - Implemented proxy detectors: `ERC1967` slot and legacy ZeppelinOS/OpenZeppelin slot.
+- Multicall recursive decoding
+  - Decodes nested calls for common Multicall variants:
+    `aggregate`, `tryAggregate`, `aggregate3`, `aggregate3Value`, `blockAndAggregate`, `tryBlockAndAggregate`.
+  - Recursively decodes nested calls with depth limiting and per-node status.
+- Chain and explorer management UI
+  - Add/edit/remove chain definitions (chain ID, name, explorer).
+  - Per-chain explorer API key management.
+  - Shared Etherscan-family API key support with per-chain override.
+  - Loads default chains from `chains.json` and persists customizations in Burp preferences.
+  - Includes migration of deprecated chain IDs to modern replacements (for persisted configs).
+- Cached ABI management UI
+  - Add cached ABI manually (paste JSON) or fetch from configured explorer.
+  - Remove cached ABI entries.
+  - Open cached ABIs in editor, validate JSON, and save updates.
+- Calldata Decode / Re-encode panel
+  - Decode calldata using chain ID + contract address context.
+  - Optional RPC URL support for proxy-aware decoding in the standalone tool.
+  - Displays nested multicall decode details when applicable.
+
+## Remaining TODOs
+
+- Decode of `eth_sendRawTransaction` JSON-RPC calls (and their inner functions)
+- Support for re-signing a modified decoded raw transaction (requires private key input)
 
 ## Chains Supported so far
 
