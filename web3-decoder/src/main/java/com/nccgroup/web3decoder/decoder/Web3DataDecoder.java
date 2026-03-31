@@ -33,13 +33,16 @@ public class Web3DataDecoder {
     public Map<String, Object> decodeInput(String contractAddress, String inputData) throws Exception {
         // Attempt to get the implementation address via ProxyDetector
         String implementationAddress = proxyDetector.getImplementationAddress(contractAddress);
+        boolean proxyDetected = implementationAddress != null;
+        String decodedUsingAddress = contractAddress;
 
-        if (implementationAddress != null) {
+        if (proxyDetected) {
             
             // Fetch the ABI for the implementation contract
             String abi = abiProvider.getAbi(implementationAddress);
             if (abi != null) {
                 lastAbiJson = abi;
+                decodedUsingAddress = implementationAddress;
             } else {
                 throw new Exception("Failed to retrieve ABI for implementation contract at " + implementationAddress);
             }
@@ -54,7 +57,14 @@ public class Web3DataDecoder {
         }
 
         // Use the ABIInputDecoder to decode the input data
-        return ABIInputDecoder.decodeInput(lastAbiJson, inputData);
+        Map<String, Object> decoded = ABIInputDecoder.decodeInput(lastAbiJson, inputData);
+        decoded.put("isProxy", proxyDetected);
+        decoded.put("proxyTarget", contractAddress);
+        decoded.put("decodedUsing", decodedUsingAddress);
+        if (proxyDetected) {
+            decoded.put("implementationAddress", implementationAddress);
+        }
+        return decoded;
     }
 
     public Map<String, Object> decodeOutput(String functionSignature, String outputData) throws Exception {

@@ -124,6 +124,14 @@ public final class MulticallRecursiveDecoder {
                 node.put("status", STATUS_DECODED);
                 node.put("function", function);
                 node.put("args", args);
+                if (Boolean.TRUE.equals(decoded.get("isProxy"))) {
+                    Map<String, Object> proxyInfo = new LinkedHashMap<>();
+                    proxyInfo.put("isProxy", true);
+                    proxyInfo.put("proxyTarget", decoded.get("proxyTarget"));
+                    proxyInfo.put("implementationAddress", decoded.get("implementationAddress"));
+                    proxyInfo.put("decodedUsing", decoded.get("decodedUsing"));
+                    node.put("proxy", proxyInfo);
+                }
 
                 if (isSupportedMulticall(descriptor.target, function)) {
                     List<NestedCallDescriptor> nestedDescriptors = extractDescriptors(function, args);

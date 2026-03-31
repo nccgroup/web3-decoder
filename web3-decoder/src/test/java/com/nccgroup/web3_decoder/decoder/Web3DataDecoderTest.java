@@ -71,6 +71,10 @@ class Web3DataDecoderTest {
         Map<String, Object> decoded = decoder.decodeInput(CONTRACT, balanceOfInput());
 
         assertEquals("balanceOf(address)", decoded.get("function"));
+        assertEquals(true, decoded.get("isProxy"));
+        assertEquals(CONTRACT, decoded.get("proxyTarget"));
+        assertEquals(IMPLEMENTATION, decoded.get("implementationAddress"));
+        assertEquals(IMPLEMENTATION, decoded.get("decodedUsing"));
         assertEquals(tokenAbiJson, decoder.getLastAbi());
         verify(abiProvider).getAbi(IMPLEMENTATION);
     }

@@ -16,7 +16,8 @@ public class ProxyDetector {
         this.api = api;
         // Register the ERC1967ProxyDetector
         registerDetector(new ERC1967ProxyDetector(api, jsonRpcUrl));
-        // You can register other detectors here if needed
+        // Register legacy ZeppelinOS/OpenZeppelin UpgradeabilityProxy slot detector
+        registerDetector(new ZeppelinOSProxyDetector(api, jsonRpcUrl));
     }
 
     public void registerDetector(IProxyDetector detector) {
@@ -32,30 +33,35 @@ public class ProxyDetector {
      * @return The implementation address or null if not found.
      */
     public String getImplementationAddress(String contractAddress) {
+        String normalizedContractAddress = contractAddress == null ? null : contractAddress.toLowerCase();
+        if (normalizedContractAddress == null) {
+            return null;
+        }
+
         // First, check if the implementation address is already cached
-        if (implementationCache.containsKey(contractAddress)) {
-            String cachedAddress = implementationCache.get(contractAddress);
+        if (implementationCache.containsKey(normalizedContractAddress)) {
+            String cachedAddress = implementationCache.get(normalizedContractAddress);
             return cachedAddress.equals("0x0") ? null : cachedAddress;
         }
 
         // If not cached, proceed with detectors
         for (IProxyDetector detector : detectors) {
             try {
-                String implementationAddress = detector.getImplementationAddress(contractAddress);
+                String implementationAddress = detector.getImplementationAddress(normalizedContractAddress);
                 if (implementationAddress != null && !implementationAddress.matches("0x0*")) {
                     // Cache the implementation address
-                    implementationCache.put(contractAddress, implementationAddress);
+                    implementationCache.put(normalizedContractAddress, implementationAddress);
                     return implementationAddress;
                 }
             } catch (Exception e) {
                 // Log or handle exception as needed
-                api.logging().logToError("Error getting implementation address for contract " + contractAddress + ": " + e.getMessage());
+                api.logging().logToError("Error getting implementation address for contract " + normalizedContractAddress + ": " + e.getMessage());
                 // Continue to the next detector
             }
         }
 
         // Cache the result (null) to avoid future attempts
-        implementationCache.put(contractAddress, "0x0");
+        implementationCache.put(normalizedContractAddress, "0x0");
 
         // Return null if no implementation address found
         return null;

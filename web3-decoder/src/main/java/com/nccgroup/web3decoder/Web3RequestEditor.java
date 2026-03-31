@@ -308,6 +308,14 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                         row.put("to", item.contractAddress);
                         row.put("function", decodedFunction);
                         row.put("args", decodedData.get("args"));
+                        if (Boolean.TRUE.equals(decodedData.get("isProxy"))) {
+                            Map<String, Object> proxyInfo = new LinkedHashMap<>();
+                            proxyInfo.put("isProxy", true);
+                            proxyInfo.put("proxyTarget", decodedData.get("proxyTarget"));
+                            proxyInfo.put("implementationAddress", decodedData.get("implementationAddress"));
+                            proxyInfo.put("decodedUsing", decodedData.get("decodedUsing"));
+                            row.put("proxy", proxyInfo);
+                        }
 
                         @SuppressWarnings("unchecked")
                         Map<String, Object> decodedArgs = (Map<String, Object>) decodedData.get("args");
@@ -350,6 +358,9 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                             orderedOutput.put("to", single.get("to"));
                             orderedOutput.put("function", single.get("function"));
                             orderedOutput.put("args", single.get("args"));
+                            if (single.get("proxy") != null) {
+                                orderedOutput.put("proxy", single.get("proxy"));
+                            }
                             if (single.get("nestedCalls") != null) {
                                 orderedOutput.put("nestedCalls", single.get("nestedCalls"));
                             }
