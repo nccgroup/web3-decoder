@@ -261,13 +261,20 @@ public final class RawTransactionDecoder {
     }
 
     private static String normalizeData(String data) {
+        // web3j stores tx data with the 0x prefix stripped (Numeric.cleanHexPrefix);
+        // re-add it so the inner calldata is in the form the decoders expect.
         if (data == null || data.isEmpty()) {
             return "0x";
         }
-        return data;
+        return data.startsWith("0x") ? data : "0x" + data;
     }
 }
 ```
+
+> **Implementation note:** web3j's `LegacyTransaction` stores `data` via
+> `Numeric.cleanHexPrefix(...)`, so `getData()` returns the calldata *without* a `0x`
+> prefix (unlike `getTo()`). `normalizeData` re-adds it; the unit test's
+> `data.startsWith("0x7ff36ab5")` assertion guards this.
 
 - [ ] **Step 4: Run the test to verify it passes**
 

@@ -187,9 +187,28 @@ inner calls they bundle:
 
 *Implemented in:* `ui/CalldataCodecPanel`.
 
+## 12. Raw transaction decoding (`eth_sendRawTransaction`)
+
+Decodes the single signed-transaction hex carried in `eth_sendRawTransaction`
+`params[0]`. The Web3 Request tab shows a `transaction` envelope — `txType`
+(legacy / eip1559 / eip2930 / eip4844 / eip7702), embedded `chainId`, the
+EC-recovered `from` (best-effort), `to`, `nonce`, `value`, and the type-appropriate
+gas fields — alongside the decoded inner `function` and `args`, which run through the
+same ABI pipeline as `eth_call` (proxy detection, 4byte fallback, multicall recursion).
+
+- The chain id **embedded in the signed transaction** is authoritative and is used to
+  pick the ABI source, so decoding works in Repeater without an `eth_chainId` probe.
+  Only pre-EIP-155 legacy transactions (which carry no chain id) fall back to the probe.
+- Contract-creation (`to` absent) and plain value transfers (no calldata) render the
+  envelope only.
+- Read-only: a signed transaction is not re-encoded on send (re-signing is future work).
+- Single and batch requests are supported, mixed freely with `eth_call` entries.
+
+*Implemented in:* `decoder/RawTransactionDecoder`,
+`Web3RequestContextDecoder.decodeRawTransactionInto`, `Web3RequestEditor`.
+
 ## Roadmap / not yet implemented
 
 From the project README:
 
-- Decoding `eth_sendRawTransaction` calls (and their inner functions).
 - Re-signing a modified decoded raw transaction (requires private-key input).

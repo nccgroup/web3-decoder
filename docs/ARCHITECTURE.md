@@ -129,6 +129,12 @@ through it so the logic lives in one place:
   `eth_call`, recurses into multicalls, and writes each call's
   `(functionSignature, abiJson)` into `RequestContextStore`.
 
+For `eth_sendRawTransaction`, `decodeAndStore` first RLP-decodes the signed transaction
+(`RawTransactionDecoder`) into a `transaction` envelope, then decodes the inner
+`(to, data)` through the same per-call path as `eth_call`. The chain id embedded in the
+transaction is preferred over the `eth_chainId` probe; decoders are built lazily and
+memoized per chain id so a batch mixing methods/chains is handled in one pass.
+
 `RequestContextStore` is a process-wide `ConcurrentHashMap` keyed by
 `requestKey → (itemKey → ContextEntry)`. It is the bridge that lets the response
 editor learn which function/ABI a response's bytes belong to — that identity only
@@ -140,6 +146,7 @@ exists in the request, never the response.
 |-------|------|
 | `Web3DataDecoder` | Per-call strategy: resolve a proxy, pick an ABI source, decode input/output, or fall back to 4byte. Tracks `decodeSource` and the last ABI used. |
 | `ABIInputDecoder` | The low-level engine over **web3j**. Builds function selectors, maps Solidity types to web3j types, and decodes/encodes inputs and outputs — including nested static/dynamic tuples and arrays. Also exposes a CLI `main()`. |
+| `RawTransactionDecoder` | Decodes a signed `eth_sendRawTransaction` hex into an envelope (type, chain id, recovered sender, to, nonce, value, gas) and exposes its inner calldata. Pure/offline (web3j `TransactionDecoder` + EC recovery); no ABI or network. |
 | `MulticallRecursiveDecoder` | Recognizes the six Multicall3 aggregate variants, extracts each inner `(target, callData)`, and recursively decodes nested calls with a depth limit. |
 
 ### Resolution layer
