@@ -4,6 +4,15 @@ Web3 Decoder is a Burp Suite Extension that helps to analyze what is going on
 with the operations involving smart contracts of the web3. This is mainly JSON-RPC calls to Ethereum Nodes,
 and nodes of other compatible networks (like Polygon, Arbitrum, BSC...)
 
+## Documentation
+
+Detailed documentation lives in the [`docs/`](docs/) folder:
+
+- [Architecture](docs/ARCHITECTURE.md) — layers, components, and the key decode/encode flows (with diagrams).
+- [Project Structure](docs/PROJECT_STRUCTURE.md) — directory layout and package-by-package responsibilities.
+- [Tech Stack](docs/TECH_STACK.md) — dependencies, build/packaging, runtime, and CLI mode.
+- [Features](docs/FEATURES.md) — full capability catalogue with implementation pointers.
+
 ## Block explorers API Keys
 
 Most block explorers supported, like [etherscan.io](https://etherscan.io) require an API key to allow more than 1 request each 5 seconds.
@@ -66,25 +75,14 @@ The extension caches the downloaded ABIs from the block explorers like etherscan
 
 ## Chains Supported so far
 
-All supported chains can be found in the chains.json file. However, the interface allows you directly to add your own chains.
-These are chains that have a block explorer with the same APIs as etherscan.
-
-* Ethereum Mainnet
-* Holesky
-* Ropsten
-* Rinkeby
-* Goerli
-* Optimism
-* Cronos
-* Kovan
-* BSC
-* Huobi ECO
-* Polygon
-* Fantom
-* Arbitrum
-* Sepolia
-* Aurora
-* Avalanche
+The full, current list of bundled chains lives in
+[`web3-decoder/src/main/resources/chains.json`](web3-decoder/src/main/resources/chains.json) —
+the extension now ships the Etherscan v2 multichain set (Ethereum, Sepolia, BNB Smart
+Chain, Polygon, Base, Arbitrum, Linea, Blast, Optimism, Avalanche, Gnosis, Scroll,
+Taiko, Berachain, and many more, including their testnets). The interface also lets you
+add your own chains at runtime — any chain whose block explorer exposes Etherscan-style
+APIs will work. See [Features](docs/FEATURES.md#9-chain--explorer-management-ui) for
+chain management details (including migration of deprecated chain IDs).
 
 
 ## How it works
@@ -96,3 +94,21 @@ As an example of use, to decode function calls, we need the ABI (Application Bin
 which contains all functions that can be called in the contract and their inputs and outputs. For now, it works with 
 verified contracts in the block explorer, or by manually adding the ABI. In future releases, we will explore 
 the possibility of automatically generating an ABI by searching the function selectors in public databases.
+
+## External Services & Data Sources
+
+To decode traffic, the extension talks to a few external sources. All outbound
+requests are sent through Burp's own HTTP stack (`api.http().sendRequest`), so they
+respect Burp's upstream proxy/TLS settings and appear in Burp's traffic.
+
+| Service | Endpoint | Used for |
+|---------|----------|----------|
+| **JSON-RPC node** (the endpoint already in your traffic) | the proxied RPC URL | `eth_chainId` to detect the active chain, and `eth_getStorageAt` to read proxy implementation slots (ERC-1967 / legacy ZeppelinOS). |
+| **Etherscan (v2 multichain)** | `https://api.etherscan.io/v2/api?chainid=…` | Fetching verified contract ABIs. Falls back to a chain's legacy explorer host (`/api`) when v2 doesn't support that chain. |
+| **4byte signature database** | `https://api.4byte.sourcify.dev` | Resolving an unknown 4-byte function selector to candidate signatures when no ABI is available (a synthetic ABI is then built from the match). |
+
+> **Privacy note:** ABI lookups send the **contract address** to the configured block
+> explorer, and 4byte fallback sends the **function selector** to
+> `api.4byte.sourcify.dev`. Downloaded ABIs are cached locally so repeat decodes don't
+> re-query. Most explorers (e.g. [etherscan.io](https://etherscan.io)) need an API key
+> for more than ~1 request / 5 seconds — manage keys from the `Web3` tab.

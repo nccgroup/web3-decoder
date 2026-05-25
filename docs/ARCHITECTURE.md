@@ -1,0 +1,301 @@
+# Architecture
+
+Web3 Decoder is a [Burp Suite](https://portswigger.net/burp) extension built on the
+**Montoya API**. Its job is to make the opaque calldata of Ethereum-style JSON-RPC
+traffic readable (and editable) inside Burp: it turns hex `eth_call` payloads into
+named functions and typed arguments, decodes the matching responses, and re-encodes
+edited arguments back into valid calldata.
+
+This document describes how the pieces fit together. For the file/package layout see
+[PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md); for libraries and build see
+[TECH_STACK.md](TECH_STACK.md); for the user-facing capabilities see
+[FEATURES.md](FEATURES.md).
+
+## Design goals
+
+- **Decode in place.** Reuse Burp's request/response editor tabs so analysts see
+  decoded calldata next to the raw traffic, with no copy-paste.
+- **Single-send sufficiency.** A response can be decoded after one send, even if the
+  analyst never opened the request tab first — the response side will decode the
+  request on demand to recover the function/ABI identity it needs.
+- **Best-effort ABI resolution.** Try the cheapest, most authoritative source first
+  (local cache), fall back through bundled ABIs, block explorers, and finally a
+  4byte selector lookup that synthesizes an ABI.
+- **Keep the EDT responsive.** All network I/O (chain id lookup, ABI fetch, proxy
+  slot reads) runs off the Swing Event Dispatch Thread via `SwingWorker`.
+
+## Layered view
+
+```mermaid
+graph TD
+    subgraph Burp["Burp Suite host (Montoya API)"]
+        EXT["Web3DecoderExtension<br/>(BurpExtension entry point)"]
+    end
+
+    subgraph UI["Presentation layer"]
+        PROV["Web3EditorTabProvider<br/>(editor factory)"]
+        REQ["Web3RequestEditor<br/>(Web3 Request tab)"]
+        RESP["Web3ResponseEditor<br/>(Web3 Response tab)"]
+        SUITE["MainChainsPanel<br/>(Web3 suite tab)"]
+    end
+
+    subgraph ORCH["Orchestration layer"]
+        CTX["Web3RequestContextDecoder<br/>(headless decode + store)"]
+        STORE["RequestContextStore<br/>(request to response bridge)"]
+    end
+
+    subgraph CORE["Decoding core"]
+        DATA["Web3DataDecoder<br/>(per-call strategy)"]
+        ABIDEC["ABIInputDecoder<br/>(web3j encode/decode engine)"]
+        MULTI["MulticallRecursiveDecoder"]
+    end
+
+    subgraph RESOLVE["Resolution layer"]
+        ABIPROV["AbiProvider<br/>(priority chain)"]
+        PROXY["ProxyDetector<br/>(slot probes)"]
+        FOURBYTE["FourByteSignatureProvider"]
+    end
+
+    subgraph PERSIST["Persistence layer"]
+        CONFIG["ExtensionConfig<br/>(chains + API keys)"]
+        CACHE["CachedAbis<br/>(PersistedObject)"]
+    end
+
+    subgraph EXTSVC["External services"]
+        NODE["JSON-RPC node<br/>(eth_chainId, eth_getStorageAt)"]
+        EXPL["Block explorer<br/>(Etherscan v2 / legacy)"]
+        FB["api.4byte.sourcify.dev"]
+    end
+
+    EXT --> PROV
+    EXT --> SUITE
+    PROV --> REQ
+    PROV --> RESP
+    REQ --> CTX
+    RESP --> CTX
+    REQ --> STORE
+    RESP --> STORE
+    CTX --> STORE
+    CTX --> DATA
+    DATA --> ABIDEC
+    CTX --> MULTI
+    RESP --> MULTI
+    DATA --> ABIPROV
+    DATA --> PROXY
+    DATA --> FOURBYTE
+    ABIPROV --> CACHE
+    ABIPROV --> EXPL
+    PROXY --> NODE
+    FOURBYTE --> FB
+    CTX --> NODE
+    SUITE --> CONFIG
+    SUITE --> CACHE
+    SUITE --> DATA
+    CONFIG --> CACHE
+```
+
+## Components
+
+### Entry point — `Web3DecoderExtension`
+
+Implements `BurpExtension`. On `initialize(MontoyaApi)` it:
+
+1. Builds the shared `ExtensionConfig` (loads chains + API keys).
+2. Registers a single `Web3EditorTabProvider` as **both** an HTTP request editor
+   provider and an HTTP response editor provider.
+3. Registers the `Web3` suite tab backed by `MainChainsPanel`.
+
+### Presentation layer
+
+| Class | Role |
+|-------|------|
+| `Web3EditorTabProvider` | Factory; mints a fresh `Web3RequestEditor` / `Web3ResponseEditor` per Burp editor context. |
+| `Web3RequestEditor` | The **Web3 Request** tab. Renders decoded calldata as JSON and re-encodes edited args back into the request body on `getRequest()`. |
+| `Web3ResponseEditor` | The **Web3 Response** tab (read-only). Decodes the JSON-RPC `result` against the function/ABI recovered from the request. |
+| `MainChainsPanel` | The **Web3** suite tab. A 2×2 dashboard wiring together chain management, ABI cache, ABI editor, and the standalone calldata codec. |
+
+### Orchestration layer
+
+`Web3RequestContextDecoder` is the headless heart of decoding. Both editors funnel
+through it so the logic lives in one place:
+
+- `collectRpcItems` normalizes a body into a list of RPC items, transparently
+  handling a single JSON-RPC object **or** a batch array.
+- `requestKey(request)` = hash of `url + body` — a stable key shared by the request
+  and response editors for the same message.
+- An `itemKey` of `id:<jsonrpc-id>` (preferred) or `index:<n>` identifies each entry
+  within a batch.
+- `decodeAndStore` resolves the chain, builds the decoder stack, decodes every
+  `eth_call`, recurses into multicalls, and writes each call's
+  `(functionSignature, abiJson)` into `RequestContextStore`.
+
+`RequestContextStore` is a process-wide `ConcurrentHashMap` keyed by
+`requestKey → (itemKey → ContextEntry)`. It is the bridge that lets the response
+editor learn which function/ABI a response's bytes belong to — that identity only
+exists in the request, never the response.
+
+### Decoding core
+
+| Class | Role |
+|-------|------|
+| `Web3DataDecoder` | Per-call strategy: resolve a proxy, pick an ABI source, decode input/output, or fall back to 4byte. Tracks `decodeSource` and the last ABI used. |
+| `ABIInputDecoder` | The low-level engine over **web3j**. Builds function selectors, maps Solidity types to web3j types, and decodes/encodes inputs and outputs — including nested static/dynamic tuples and arrays. Also exposes a CLI `main()`. |
+| `MulticallRecursiveDecoder` | Recognizes the six Multicall3 aggregate variants, extracts each inner `(target, callData)`, and recursively decodes nested calls with a depth limit. |
+
+### Resolution layer
+
+- **`AbiProvider`** is a composite that queries sub-providers in priority order
+  (cache → builtin → explorer) and records `lastAbiSource`.
+- **`ProxyDetector`** is a composite of slot-probe detectors (`ERC1967`,
+  `ZeppelinOS`) with a shared cache.
+- **`FourByteSignatureProvider`** is the last resort: it looks a selector up against
+  `api.4byte.sourcify.dev` and synthesizes a minimal ABI from the candidate
+  signature(s).
+
+### Persistence layer
+
+- **`ExtensionConfig`** merges the bundled `chains.json` with chains/API keys stored
+  in Burp `Preferences`, migrates deprecated chain IDs, and resolves the effective
+  explorer API key (per-chain override, else a shared Etherscan-family key).
+- **`CachedAbis`** stores downloaded/added ABIs in Burp's `PersistedObject` extension
+  data, keyed `chainId_address`.
+
+## Key flows
+
+### 1. Request decode (Web3 Request tab)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Analyst
+    participant RE as Web3RequestEditor
+    participant SW as SwingWorker (off-EDT)
+    participant CTX as Web3RequestContextDecoder
+    participant NODE as JSON-RPC node
+    participant AP as AbiProvider
+    participant DD as Web3DataDecoder
+    participant MD as MulticallRecursiveDecoder
+    participant ST as RequestContextStore
+
+    U->>RE: open request in Web3 Request tab
+    RE->>RE: clearRequestContext(requestKey)
+    RE->>SW: decodeBatchAsync
+    SW->>CTX: decodeAndStore(reqResp, requestKey)
+    CTX->>NODE: eth_chainId (cached per URL)
+    NODE-->>CTX: chainId
+    CTX->>AP: build provider for chain
+    loop each eth_call item
+        CTX->>DD: decodeInput(to, data)
+        DD->>AP: getAbi(address)
+        AP-->>DD: abiJson (+ source)
+        DD-->>CTX: {function, args, proxy?, decodeSource}
+        CTX->>ST: storeContext(requestKey, itemKey, fn, abi)
+        CTX->>MD: decodeNestedCalls(...) if multicall
+        MD->>DD: decode each inner (target, callData)
+        MD->>ST: record nested context at path
+    end
+    CTX-->>SW: rows
+    SW-->>RE: render decoded JSON
+    RE-->>U: function + typed args
+```
+
+On **edit + send**, `Web3RequestEditor.getRequest()` reads the edited JSON, looks up
+the stored `ContextEntry` for each item, calls `ABIInputDecoder.encodeInput(...)`, and
+writes the new `data` back into the original request body (single or batch).
+
+### 2. Response decode (Web3 Response tab)
+
+The response only carries raw `result` bytes — decoding them requires the request's
+function/ABI. If the request tab was never opened, the response editor decodes the
+request itself first.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant RESP as Web3ResponseEditor
+    participant SW as SwingWorker (off-EDT)
+    participant ST as RequestContextStore
+    participant CTX as Web3RequestContextDecoder
+    participant DEC as ABIInputDecoder
+    participant MD as MulticallRecursiveDecoder
+
+    RESP->>SW: decodeResponseAsync(requestKey)
+    SW->>ST: hasAnyContext(requestKey)?
+    alt context missing (single-send case)
+        SW->>CTX: decodeAndStore(reqResp, requestKey)
+        Note over CTX: decodes the request to populate context
+    end
+    SW->>ST: resolve ContextEntry by id then index then legacy
+    ST-->>SW: {functionSignature, abiJson}
+    SW->>DEC: decodeOutput(fn, abiJson, resultHex)
+    DEC-->>SW: {function, output}
+    SW->>MD: enrichMulticallReturnData(...) if multicall
+    Note over MD: decode each inner returnData using<br/>per-call context stored during request decode
+    SW-->>RESP: render decoded JSON
+```
+
+### 3. ABI resolution priority
+
+`AbiProvider.getAbi(address)` walks sources cheapest/most-authoritative first and
+caches explorer hits for next time. If everything fails, `Web3DataDecoder` triggers
+the 4byte fallback.
+
+```mermaid
+flowchart TD
+    START["getAbi(address)"] --> CACHE{"Cached ABI?<br/>(CachedAbiProvider)"}
+    CACHE -->|hit| RET_CACHE["source = cache"]
+    CACHE -->|miss| BUILTIN{"Bundled ABI?<br/>(BuiltinAbiProvider, e.g. Multicall3)"}
+    BUILTIN -->|hit| RET_BUILTIN["source = builtin"]
+    BUILTIN -->|miss| HASEXPL{"Explorer configured<br/>for chain?"}
+    HASEXPL -->|no| NULL["return null"]
+    HASEXPL -->|yes| V2{"Etherscan v2 supports<br/>this chainId?"}
+    V2 -->|yes| V2CALL["GET /v2/api?chainid=..."]
+    V2 -->|no| LEGACY["GET legacy /api on<br/>configured explorer host"]
+    V2CALL -->|found| SAVE["cache ABI + source = etherscan"]
+    V2CALL -->|unsupported chainid| LEGACY
+    LEGACY -->|found| SAVE
+    V2CALL -->|not found| NULL
+    LEGACY -->|not found| NULL
+    NULL --> FB{"FourByteSignatureProvider<br/>available?"}
+    FB -->|yes| FB_LOOKUP["lookup selector on 4byte,<br/>synthesize ABI, source = 4byte"]
+    FB -->|no| FAIL["throw: ABI not found"]
+```
+
+### 4. Proxy-aware decoding
+
+When an RPC URL is available, `Web3DataDecoder` asks `ProxyDetector` whether the
+target is a delegating proxy and, if so, decodes against the implementation's ABI.
+
+```mermaid
+flowchart TD
+    A["getImplementationAddress(addr)"] --> CK{"cached?"}
+    CK -->|yes| RC["return cached (or null for 0x0)"]
+    CK -->|no| D1["ERC1967ProxyDetector:<br/>eth_getStorageAt slot 0x360894...bbc"]
+    D1 -->|non-zero| IMPL["implementation = last 20 bytes"]
+    D1 -->|zero/none| D2["ZeppelinOSProxyDetector:<br/>eth_getStorageAt slot 0x7050c9...8c3"]
+    D2 -->|non-zero| IMPL
+    D2 -->|zero/none| NONE["cache 0x0, return null (not a proxy)"]
+    IMPL --> USE["decode against implementation ABI<br/>(falls back to proxy-address ABI if missing)"]
+```
+
+## Threading & caching model
+
+- **EDT discipline.** Editors capture state on the EDT, then do all decode/network
+  work inside a `SwingWorker.doInBackground()` and push results back in `done()`.
+- **Process-wide caches** (all `static`, shared across editor instances):
+  - `Web3RequestContextDecoder.chainIdCache` — URL → chainId.
+  - `ProxyDetector.implementationCache` — `rpcUrl|address` → implementation (`0x0`
+    sentinel for "not a proxy").
+  - `EtherscanAbiProvider.chainIdSupportCache` — chainId → Etherscan v2 support.
+  - `RequestContextStore.requestContexts` — request/response decode bridge.
+- **Persistent caches** (survive Burp restarts): `CachedAbis` (PersistedObject) and
+  `ExtensionConfig` chains/keys (Preferences).
+
+## Extension points
+
+- **New ABI source:** implement `IAbiProvider` and slot it into `AbiProvider`'s chain.
+- **New proxy pattern:** implement `IProxyDetector` and `registerDetector(...)` it in
+  `ProxyDetector`.
+- **New multicall variant:** add its canonical signature + descriptor extraction to
+  `MulticallRecursiveDecoder`.
+- **New chain:** add it to `chains.json` (or via the Web3 tab at runtime).

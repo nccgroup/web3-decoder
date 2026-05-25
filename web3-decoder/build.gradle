@@ -6,8 +6,13 @@ plugins {
 group 'com.nccgroup.web3-decoder'
 version '1.0.0'
 
-//sourceCompatibility = JavaVersion.VERSION_1_8
-//targetCompatibility = JavaVersion.VERSION_1_8
+java {
+    // web3j 5.x requires Java 21; Burp Suite also runs extensions on its bundled JRE 21.
+    // The foojay-resolver plugin (settings.gradle) lets Gradle auto-provision the JDK.
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
 
 repositories {
     mavenLocal()
