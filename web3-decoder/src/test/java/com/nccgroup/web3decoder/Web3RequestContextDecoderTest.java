@@ -16,6 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class Web3RequestContextDecoderTest {
@@ -26,6 +28,12 @@ class Web3RequestContextDecoderTest {
                     + "\"to\":\"0x1111111111111111111111111111111111111111\","
                     + "\"data\":\"0x70a08231000000000000000000000000000000000000000000000000000000000000dead\"}],"
                     + "\"id\":1}";
+
+    // eth_sendRawTransaction carrying the EIP-1559 sample (embedded chainId 1337).
+    private static final String SEND_RAW_TX_BODY =
+            "{\"id\":4700418092893,\"jsonrpc\":\"2.0\",\"method\":\"eth_sendRawTransaction\",\"params\":[\""
+                    + "0x02f9015b820539808459682f00850df8475800830493e0947a250d5630b4cf539739df2c5dacb4c659f2488d880de0b6b3a7640000b8e47ff36ab500000000000000000000000000000000000000000000009e0950598867d8000000000000000000000000000000000000000000000000000000000000000000800000000000000000000000002105eaa660ff62b14a5e093fc348e13ab63af2e600000000000000000000000000000000000000000000000000000000623b16570000000000000000000000000000000000000000000000000000000000000002000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc20000000000000000000000006b175474e89094c44da98b954eedeac495271d0fc001a005cfdf9ff11dea2d3e8781cb6ba140ae6e86a0922bfa75938b6f2456f513e24ca057f02b3f7125edb59e22651d503bc296153860e3843f9d495ad21d898c8e20c3"
+                    + "\"]}";
 
     @Test
     void reportsUnconfiguredChainWithActionableMessage() {
@@ -96,5 +104,46 @@ class Web3RequestContextDecoderTest {
                         + "unexpected result — verify the URL is a reachable JSON-RPC endpoint. See the Web3 "
                         + "Decoder error log for details.",
                 row.get("reason"));
+    }
+
+    @Test
+    void decodesRawTransactionEnvelopeAndUsesEmbeddedChainId() {
+        MontoyaApi api = mock(MontoyaApi.class);
+        Http http = mock(Http.class);
+        Logging logging = mock(Logging.class);
+        ExtensionConfig config = mock(ExtensionConfig.class);
+
+        HttpRequest request = mock(HttpRequest.class);
+        when(request.bodyToString()).thenReturn(SEND_RAW_TX_BODY);
+        when(request.url()).thenReturn("https://rpc.test/raw");
+
+        // The chain id (1337) is embedded in the signed tx and not configured.
+        when(config.getChain(1337)).thenReturn(null);
+
+        HttpRequestResponse requestResponse = mock(HttpRequestResponse.class);
+        when(requestResponse.request()).thenReturn(request);
+
+        Web3RequestContextDecoder decoder = new Web3RequestContextDecoder(api, config, logging);
+        List<Map<String, Object>> rows = decoder.decodeAndStore(requestResponse, "key-raw");
+
+        assertEquals(1, rows.size());
+        Map<String, Object> row = rows.get(0);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tx = (Map<String, Object>) row.get("transaction");
+        assertEquals("eip1559", tx.get("txType"));
+        assertEquals(1337L, tx.get("chainId"));
+        assertEquals("0x2105eaa660ff62b14a5e093fc348e13ab63af2e6", tx.get("from"));
+        assertEquals("0x7a250d5630b4cf539739df2c5dacb4c659f2488d", tx.get("to"));
+
+        // The envelope is shown even though the inner decode can't proceed.
+        assertEquals("error", row.get("status"));
+        assertEquals(
+                "Chain ID 1337 is not in your configured chains. Add it under the \"Web3\" tab → "
+                        + "\"Chains Management\" to enable ABI-based decoding.",
+                row.get("reason"));
+
+        // Embedded chain id is authoritative: no eth_chainId probe is sent.
+        verify(http, never()).sendRequest(any(HttpRequest.class));
     }
 }

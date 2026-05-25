@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
+import com.nccgroup.web3decoder.decoder.RawTransactionDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
@@ -74,9 +75,10 @@ public class Web3RequestContextDecoder {
         final String id;
         final String contractAddress;
         final String inputData;
+        final String rawTxHex;
 
         private RpcBatchItem(int index, JsonNode rpcItem, String itemKey, String method, String id,
-                             String contractAddress, String inputData) {
+                             String contractAddress, String inputData, String rawTxHex) {
             this.index = index;
             this.rpcItem = rpcItem;
             this.itemKey = itemKey;
@@ -84,10 +86,15 @@ public class Web3RequestContextDecoder {
             this.id = id;
             this.contractAddress = contractAddress;
             this.inputData = inputData;
+            this.rawTxHex = rawTxHex;
         }
 
         boolean isEthCall() {
             return "eth_call".equals(method);
+        }
+
+        boolean isSendRawTransaction() {
+            return "eth_sendRawTransaction".equals(method);
         }
 
         boolean hasDecodeInputs() {
@@ -125,7 +132,7 @@ public class Web3RequestContextDecoder {
 
     private static RpcBatchItem buildRpcItem(int index, JsonNode rpcItem) {
         if (rpcItem == null || !rpcItem.isObject()) {
-            return new RpcBatchItem(index, rpcItem, "index:" + index, null, null, null, null);
+            return new RpcBatchItem(index, rpcItem, "index:" + index, null, null, null, null, null);
         }
 
         String id = rpcItem.has("id") && !rpcItem.get("id").isNull() ? rpcItem.get("id").asText() : null;
@@ -142,7 +149,15 @@ public class Web3RequestContextDecoder {
             }
         }
 
-        return new RpcBatchItem(index, rpcItem, buildItemKey(rpcItem, index), method, id, to, data);
+        String rawTxHex = null;
+        if ("eth_sendRawTransaction".equals(method) && params != null && params.isArray() && params.size() > 0) {
+            JsonNode firstParam = params.get(0);
+            if (firstParam != null && firstParam.isTextual()) {
+                rawTxHex = firstParam.asText();
+            }
+        }
+
+        return new RpcBatchItem(index, rpcItem, buildItemKey(rpcItem, index), method, id, to, data, rawTxHex);
     }
 
     static String buildItemKey(JsonNode rpcItem, int index) {
@@ -216,12 +231,78 @@ public class Web3RequestContextDecoder {
                 continue;
             }
 
+            if (item.isSendRawTransaction()) {
+                decodeRawTransactionInto(row, item, requestResponse, requestKey, decoderCache);
+                output.add(row);
+                continue;
+            }
+
             row.put("status", STATUS_SKIPPED);
             row.put("reason", "Method is not eth_call.");
             output.add(row);
         }
 
         return output;
+    }
+
+    /**
+     * Decodes an {@code eth_sendRawTransaction} entry: RLP-decode the signed
+     * transaction into an envelope (surfaced under {@code transaction}), then decode
+     * the inner calldata through the shared call path. The chain id embedded in the
+     * signed transaction is preferred; only a transaction that carries none (pre-155
+     * legacy) falls back to the endpoint's eth_chainId probe.
+     */
+    private void decodeRawTransactionInto(Map<String, Object> row, RpcBatchItem item,
+                                          HttpRequestResponse requestResponse, String requestKey,
+                                          Map<Integer, DecoderResult> decoderCache) {
+        if (item.rawTxHex == null || item.rawTxHex.isEmpty()) {
+            row.put("status", STATUS_SKIPPED);
+            row.put("reason", "Missing eth_sendRawTransaction raw transaction (params[0]).");
+            return;
+        }
+
+        Map<String, Object> envelope;
+        try {
+            envelope = RawTransactionDecoder.decode(item.rawTxHex);
+        } catch (Exception e) {
+            row.put("status", STATUS_ERROR);
+            row.put("reason", "Failed to decode raw transaction: " + e.getMessage());
+            return;
+        }
+
+        String to = (String) envelope.get("to");
+        String data = (String) envelope.get("data");
+
+        // Surface the envelope (minus the raw inner calldata blob) to the analyst.
+        Map<String, Object> envelopeForDisplay = new LinkedHashMap<>(envelope);
+        envelopeForDisplay.remove("data");
+        row.put("transaction", envelopeForDisplay);
+
+        if (to == null || data == null || data.length() <= 2) {
+            // Contract creation (no `to`) or a plain value transfer (no calldata):
+            // the envelope is the whole story; there is no inner function to decode.
+            row.put("status", STATUS_DECODED);
+            row.put("to", to);
+            return;
+        }
+
+        Object embeddedChainId = envelope.get("chainId");
+        int chainId = embeddedChainId instanceof Long
+                ? ((Long) embeddedChainId).intValue()
+                : chainId(requestResponse);
+        DecoderResult dr = getOrBuildDecoder(chainId, requestResponse, decoderCache);
+        if (dr.decoder == null) {
+            row.put("status", STATUS_ERROR);
+            row.put("reason", dr.unavailableReason);
+            return;
+        }
+
+        try {
+            decodeCallInto(row, dr.decoder, to, data, item.itemKey, requestKey);
+        } catch (Exception e) {
+            row.put("status", STATUS_ERROR);
+            row.put("reason", e.getMessage());
+        }
     }
 
     /**
