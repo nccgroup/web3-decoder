@@ -206,9 +206,3 @@ same ABI pipeline as `eth_call` (proxy detection, 4byte fallback, multicall recu
 
 *Implemented in:* `decoder/RawTransactionDecoder`,
 `Web3RequestContextDecoder.decodeRawTransactionInto`, `Web3RequestEditor`.
-
-## Roadmap / not yet implemented
-
-From the project README:
-
-- Re-signing a modified decoded raw transaction (requires private-key input).

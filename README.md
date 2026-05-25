@@ -95,11 +95,7 @@ The extension caches the downloaded ABIs from the block explorers like etherscan
   - Decode calldata using chain ID + contract address context.
   - Optional RPC URL support for proxy-aware decoding in the standalone tool.
   - Displays nested multicall decode details when applicable.
-
-## Remaining TODOs
-
 - Decode of `eth_sendRawTransaction` JSON-RPC calls (and their inner functions)
-- Support for re-signing a modified decoded raw transaction (requires private key input)
 
 ## Chains Supported so far
 
