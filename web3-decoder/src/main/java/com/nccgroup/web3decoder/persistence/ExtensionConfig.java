@@ -14,12 +14,14 @@ import java.util.*;
 public class ExtensionConfig {
     private static final String PREFS_KEY = "chains.all"; // Key under which all chains are stored in Preferences
     private static final String PREFS_SHARED_ETHERSCAN_KEY = "chains.shared.etherscanApiKey";
+    private static final String PREFS_ANNOTATION_ENABLED = "annotation.enabled";
 
     private final MontoyaApi api;
     private final Preferences preferences;
     private final ObjectMapper objectMapper;
     private Map<Integer, ChainInfo> chains;
     private String sharedEtherscanApiKey;
+    private boolean historyAnnotationEnabled;
 
     /**
      * Constructs the ExtensionConfig and initializes the chains from persistence or resources.
@@ -32,6 +34,8 @@ public class ExtensionConfig {
         this.objectMapper = new ObjectMapper();
         this.chains = new HashMap<>();
         this.sharedEtherscanApiKey = Optional.ofNullable(preferences.getString(PREFS_SHARED_ETHERSCAN_KEY)).orElse("");
+        Boolean storedAnnotation = preferences.getBoolean(PREFS_ANNOTATION_ENABLED);
+        this.historyAnnotationEnabled = storedAnnotation == null ? true : storedAnnotation; // default ON
 
         loadChains();
     }
@@ -297,6 +301,16 @@ public class ExtensionConfig {
         this.sharedEtherscanApiKey = apiKey == null ? "" : apiKey;
         preferences.setString(PREFS_SHARED_ETHERSCAN_KEY, this.sharedEtherscanApiKey);
         api.logging().logToOutput("Updated shared Etherscan API key.");
+    }
+
+    public boolean isHistoryAnnotationEnabled() {
+        return historyAnnotationEnabled;
+    }
+
+    public void setHistoryAnnotationEnabled(boolean enabled) {
+        this.historyAnnotationEnabled = enabled;
+        preferences.setBoolean(PREFS_ANNOTATION_ENABLED, enabled);
+        api.logging().logToOutput("History annotation " + (enabled ? "enabled" : "disabled") + ".");
     }
 
     public String resolveExplorerAPIKey(ChainInfo chain) {
