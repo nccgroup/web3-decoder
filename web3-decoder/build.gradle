@@ -17,7 +17,7 @@ repositories {
 dependencies {
     implementation 'net.portswigger.burp.extensions:montoya-api:+'
     implementation 'org.json:json:20240303'
-    implementation 'org.web3j:core:4.9.1'
+    implementation 'org.web3j:core:5.0.2'
     implementation 'net.bytebuddy:byte-buddy:1.14.19'
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.3'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.3'
