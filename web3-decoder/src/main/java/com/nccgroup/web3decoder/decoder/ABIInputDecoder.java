@@ -3,11 +3,6 @@ package com.nccgroup.web3decoder.decoder;
 
 import com.fasterxml.jackson.core.type.TypeReference;  // Jackson for ABI JSON parsing
 import com.fasterxml.jackson.databind.ObjectMapper;
-import net.bytebuddy.ByteBuddy;
-import net.bytebuddy.description.modifier.Visibility;
-import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
-import net.bytebuddy.implementation.FixedValue;
-import net.bytebuddy.implementation.MethodCall;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.FunctionReturnDecoder;
 import org.web3j.abi.TypeReference.StaticArrayTypeReference;
@@ -26,7 +21,6 @@ import java.util.*;
 public class ABIInputDecoder {
 
     private static final String TYPE_TUPLE = "tuple";
-    private static final Map<String, Class<? extends Type>> STRUCT_CLASS_CACHE = new HashMap<>();
 
     // Method to decode input data given the ABI JSON and the input data
     public static Map<String, Object> decodeInput(String abiJson, String inputData) throws Exception {
@@ -246,7 +240,7 @@ public class ABIInputDecoder {
         if (solidityType.endsWith("[]") || solidityType.matches("^.*\\[\\d+\\]$")) {
             return getArrayTypeReference(parameterDefinition, abiList);
         } else if (solidityType.startsWith(TYPE_TUPLE) || isStruct(solidityType, abiList)) {
-            return org.web3j.abi.TypeReference.create(getStructClass(parameterDefinition, abiList));
+            return getStructTypeReference(parameterDefinition, abiList);
         }
 
         if (solidityType.startsWith("bytes") && !solidityType.equals("bytes")) {
@@ -287,6 +281,14 @@ public class ABIInputDecoder {
                 public java.lang.reflect.Type getType() {
                     return new ParameterizedTypeImpl(DynamicArray.class, baseTypeReference.getType());
                 }
+
+                // web3j's TypeDecoder reads getSubTypeReference().getInnerTypes()
+                // to decode struct elements without a generated class. Expose the
+                // element reference so arrays of tuples decode via inner types.
+                @Override
+                public org.web3j.abi.TypeReference getSubTypeReference() {
+                    return baseTypeReference;
+                }
             };
         } else {
             Class<? extends StaticArray> arrayClass = (Class<? extends StaticArray>) loadGeneratedClass(
@@ -299,6 +301,11 @@ public class ABIInputDecoder {
                 @Override
                 public java.lang.reflect.Type getType() {
                     return new ParameterizedTypeImpl(arrayClass, baseTypeReference.getType());
+                }
+
+                @Override
+                public org.web3j.abi.TypeReference getSubTypeReference() {
+                    return baseTypeReference;
                 }
             };
         }
@@ -491,8 +498,15 @@ public class ABIInputDecoder {
         }
 
         if (arraySize == -1) {
-            // Dynamic array
-            return new DynamicArray<>(arrayElements);
+            // Dynamic array. web3j deprecated DynamicArray(List) (it can't infer the
+            // element type from an empty list); pass the element class explicitly.
+            // Non-empty: the runtime element class (what the old ctor inferred).
+            // Empty: derive it from the ABI so empty arrays still encode.
+            @SuppressWarnings("unchecked")
+            Class<Type> elementClass = arrayElements.isEmpty()
+                    ? (Class<Type>) getTypeReference(baseTypeDefinition, abiList).getClassType()
+                    : (Class<Type>) arrayElements.get(0).getClass();
+            return new DynamicArray<>(elementClass, arrayElements);
         } else {
             if (valueList.size() != arraySize) {
                 throw new IllegalArgumentException("Expected array of size " + arraySize + " for type " + solidityType);
@@ -595,7 +609,14 @@ public class ABIInputDecoder {
             }
             structFields.add(getTypeInstance(component, fieldValue, abiList));
         }
-        return instantiateStruct(getStructClass(parameterDefinition, abiList), structFields);
+        // web3j's base struct types compute their canonical signature recursively
+        // from the component instances, so no generated subclass is needed to
+        // encode (even for nested tuples). Static vs dynamic must still match the
+        // ABI so the encoder applies the correct layout.
+        if (isDynamicStruct(components, abiList)) {
+            return new DynamicStruct(structFields);
+        }
+        return new StaticStruct(structFields);
     }
 
     /**
@@ -726,56 +747,26 @@ public class ABIInputDecoder {
         throw new ClassNotFoundException("Struct " + solidityType + " not found.");
     }
 
-    @SuppressWarnings("unchecked")
-    private static Class<? extends Type> getStructClass(Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
-        String canonicalType = buildCanonicalType(parameterDefinition);
-        Class<? extends Type> cachedClass = STRUCT_CLASS_CACHE.get(canonicalType);
-        if (cachedClass != null) {
-            return cachedClass;
-        }
-
+    /**
+     * Builds a runtime {@link org.web3j.abi.TypeReference} for a struct/tuple from
+     * its ABI component definitions, using web3j's native inner-type decoding
+     * (TypeReference + TypeDecoder support added in 4.12.1). The returned reference
+     * carries the component TypeReferences via {@code getInnerTypes()}; web3j's
+     * TypeDecoder reads those to decode the struct without a generated wrapper
+     * class. The static-vs-dynamic base type selects the correct ABI layout rules.
+     */
+    private static org.web3j.abi.TypeReference<?> getStructTypeReference(
+            Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
         List<Map<String, Object>> components = getStructComponents(parameterDefinition, abiList);
-        Class<?>[] constructorParameterTypes = new Class<?>[components.size()];
-        for (int i = 0; i < components.size(); i++) {
-            constructorParameterTypes[i] = getTypeReference(components.get(i), abiList).getClassType();
+        List<org.web3j.abi.TypeReference<?>> innerTypes = new ArrayList<>(components.size());
+        for (Map<String, Object> component : components) {
+            innerTypes.add(getTypeReference(component, abiList));
         }
 
-        Class<? extends Type> superClass = isDynamicStruct(components, abiList) ? DynamicStruct.class : StaticStruct.class;
-        String className = ABIInputDecoder.class.getName() + "$GeneratedStruct$" + Numeric.cleanHexPrefix(Hash.sha3String(canonicalType)).substring(0, 16);
-
-        try {
-            // NO_CONSTRUCTORS so the only public constructor is the component one we
-            // define below. web3j's nested-struct sizing reads getConstructors()[0]
-            // (unfiltered); ByteBuddy's default strategy would also mirror the super
-            // Type[]/List constructors, making [0] a 1-arg constructor and corrupting
-            // the computed word length of nested static structs.
-            net.bytebuddy.dynamic.DynamicType.Builder<?> builder = new ByteBuddy()
-                    .subclass(superClass, net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy.Default.NO_CONSTRUCTORS)
-                    .name(className)
-                    .defineMethod("getTypeAsString", String.class, Visibility.PUBLIC)
-                    .intercept(FixedValue.value(canonicalType))
-                    .defineConstructor(Visibility.PUBLIC)
-                    .withParameters(constructorParameterTypes)
-                    .intercept(MethodCall.invoke(superClass.getConstructor(Type[].class)).onSuper().withArgumentArray());
-
-            // web3j's TypeDecoder.decodeStaticStructElement sizes nested structs via
-            // classType.getDeclaredFields()[i] (mirroring its own generated structs).
-            // Declare one public field per component, in constructor-parameter order,
-            // so nested static structs decode instead of throwing IndexOutOfBounds.
-            for (int i = 0; i < constructorParameterTypes.length; i++) {
-                builder = builder.defineField("field" + i, constructorParameterTypes[i], Visibility.PUBLIC);
-            }
-
-            @SuppressWarnings("unchecked")
-            Class<? extends Type> generatedClass = (Class<? extends Type>) builder
-                    .make()
-                    .load(ABIInputDecoder.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION)
-                    .getLoaded();
-            STRUCT_CLASS_CACHE.put(canonicalType, generatedClass);
-            return generatedClass;
-        } catch (ReflectiveOperationException e) {
-            throw new RuntimeException("Failed to generate struct type for " + canonicalType, e);
+        if (isDynamicStruct(components, abiList)) {
+            return new org.web3j.abi.TypeReference<DynamicStruct>(false, innerTypes) {};
         }
+        return new org.web3j.abi.TypeReference<StaticStruct>(false, innerTypes) {};
     }
 
     private static boolean isDynamicStruct(List<Map<String, Object>> components, List<Map<String, Object>> abiList) throws ClassNotFoundException {
@@ -805,38 +796,6 @@ public class ABIInputDecoder {
             return isDynamicStruct(getStructComponents(parameterDefinition, abiList), abiList);
         }
         return false;
-    }
-
-    private static Type instantiateStruct(Class<? extends Type> structClass, List<Type> structFields) {
-        try {
-            Class<?>[] parameterTypes = structFields.stream().map(Type::getClass).toArray(Class<?>[]::new);
-            Constructor<?> constructor = structClass.getConstructor(parameterTypes);
-            return (Type) constructor.newInstance(structFields.toArray());
-        } catch (NoSuchMethodException e) {
-            for (Constructor<?> constructor : structClass.getConstructors()) {
-                if (constructor.getParameterCount() != structFields.size()) {
-                    continue;
-                }
-                Class<?>[] parameterTypes = constructor.getParameterTypes();
-                boolean matches = true;
-                for (int i = 0; i < parameterTypes.length; i++) {
-                    if (!parameterTypes[i].isAssignableFrom(structFields.get(i).getClass())) {
-                        matches = false;
-                        break;
-                    }
-                }
-                if (matches) {
-                    try {
-                        return (Type) constructor.newInstance(structFields.toArray());
-                    } catch (ReflectiveOperationException reflectionException) {
-                        throw new RuntimeException("Failed to instantiate struct " + structClass.getName(), reflectionException);
-                    }
-                }
-            }
-            throw new RuntimeException("No compatible constructor found for struct " + structClass.getName(), e);
-        } catch (ReflectiveOperationException e) {
-            throw new RuntimeException("Failed to instantiate struct " + structClass.getName(), e);
-        }
     }
 
     private static Map<String, Object> cloneParameterDefinition(Map<String, Object> parameterDefinition) {
