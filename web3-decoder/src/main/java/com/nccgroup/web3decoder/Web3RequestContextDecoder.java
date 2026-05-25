@@ -16,6 +16,7 @@ import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -172,28 +173,9 @@ public class Web3RequestContextDecoder {
             return output;
         }
 
-        boolean hasEthCallWithInputs = items.stream().anyMatch(item -> item.isEthCall() && item.hasDecodeInputs());
-        int chainId = hasEthCallWithInputs ? chainId(requestResponse) : -1;
-        Web3DataDecoder decoder = null;
-        // When the decoder can't be built, this carries the specific, actionable
-        // reason shown on each eth_call's error row (set in the branches below).
-        String decoderUnavailableReason = null;
-
-        if (hasEthCallWithInputs) {
-            if (chainId == -1) {
-                decoderUnavailableReason = REASON_CHAIN_ID_UNRESOLVED;
-            } else {
-                ChainInfo chainInfo = config.getChain(chainId);
-                if (chainInfo == null) {
-                    logging.logToError("No chain configuration found for chainId " + chainId);
-                    decoderUnavailableReason = chainNotConfiguredReason(chainId);
-                } else {
-                    AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(), config.resolveExplorerAPIKey(chainInfo));
-                    ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
-                    decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging, new FourByteSignatureProvider(api));
-                }
-            }
-        }
+        // Decoders are built lazily per chain id and memoized for this request.
+        // eth_call items resolve the endpoint's chain id (eth_chainId probe).
+        Map<Integer, DecoderResult> decoderCache = new HashMap<>();
 
         for (RpcBatchItem item : items) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -210,90 +192,147 @@ public class Web3RequestContextDecoder {
                 continue;
             }
 
-            if (!item.isEthCall()) {
-                row.put("status", STATUS_SKIPPED);
-                row.put("reason", "Method is not eth_call.");
+            if (item.isEthCall()) {
+                if (!item.hasDecodeInputs()) {
+                    row.put("status", STATUS_SKIPPED);
+                    row.put("reason", "Missing eth_call params[0].to or params[0].data.");
+                    output.add(row);
+                    continue;
+                }
+                DecoderResult dr = getOrBuildDecoder(chainId(requestResponse), requestResponse, decoderCache);
+                if (dr.decoder == null) {
+                    row.put("status", STATUS_ERROR);
+                    row.put("reason", dr.unavailableReason);
+                    output.add(row);
+                    continue;
+                }
+                try {
+                    decodeCallInto(row, dr.decoder, item.contractAddress, item.inputData, item.itemKey, requestKey);
+                } catch (Exception e) {
+                    row.put("status", STATUS_ERROR);
+                    row.put("reason", e.getMessage());
+                }
                 output.add(row);
                 continue;
             }
 
-            if (!item.hasDecodeInputs()) {
-                row.put("status", STATUS_SKIPPED);
-                row.put("reason", "Missing eth_call params[0].to or params[0].data.");
-                output.add(row);
-                continue;
-            }
-
-            if (decoder == null) {
-                row.put("status", STATUS_ERROR);
-                row.put("reason", decoderUnavailableReason != null
-                        ? decoderUnavailableReason
-                        : "Failed to initialize decoder context (chain/ABI provider).");
-                output.add(row);
-                continue;
-            }
-
-            try {
-                Map<String, Object> decodedData = decoder.decodeInput(item.contractAddress, item.inputData);
-                String decodedFunction = (String) decodedData.get("function");
-                String decodedAbi = decoder.getLastAbi();
-                if (decodedFunction != null && decodedAbi != null) {
-                    RequestContextStore.storeContext(requestKey, item.itemKey, decodedFunction, decodedAbi);
-                }
-
-                row.put("status", STATUS_DECODED);
-                row.put("to", item.contractAddress);
-                row.put("function", decodedFunction);
-                row.put("args", decodedData.get("args"));
-                if (decodedData.get("decodeSource") != null) {
-                    row.put("decodeSource", decodedData.get("decodeSource"));
-                }
-                if (Boolean.TRUE.equals(decodedData.get("isProxy"))) {
-                    Map<String, Object> proxyInfo = new LinkedHashMap<>();
-                    proxyInfo.put("isProxy", true);
-                    proxyInfo.put("proxyTarget", decodedData.get("proxyTarget"));
-                    proxyInfo.put("implementationAddress", decodedData.get("implementationAddress"));
-                    proxyInfo.put("decodedUsing", decodedData.get("decodedUsing"));
-                    row.put("proxy", proxyInfo);
-                }
-
-                @SuppressWarnings("unchecked")
-                Map<String, Object> decodedArgs = (Map<String, Object>) decodedData.get("args");
-                if (decodedFunction != null && decodedArgs != null) {
-                    final Web3DataDecoder nestedDecoderRef = decoder;
-                    MulticallRecursiveDecoder.NestedCallDecoder wrappedNestedDecoder = (target, callData) -> {
-                        Map<String, Object> result = nestedDecoderRef.decodeInput(target, callData);
-                        String innerAbi = nestedDecoderRef.getLastAbi();
-                        if (result != null && innerAbi != null) {
-                            result.put(MulticallRecursiveDecoder.ABI_STASH_KEY, innerAbi);
-                        }
-                        return result;
-                    };
-                    final String capturedRequestKey = requestKey;
-                    MulticallRecursiveDecoder.NestedContextRecorder contextRecorder =
-                            (path, fn, abi) -> RequestContextStore.storeContext(capturedRequestKey, path, fn, abi);
-                    List<Map<String, Object>> nestedCalls = MulticallRecursiveDecoder.decodeNestedCalls(
-                            item.contractAddress,
-                            decodedFunction,
-                            decodedArgs,
-                            MULTICALL_MAX_DEPTH,
-                            wrappedNestedDecoder,
-                            item.itemKey,
-                            contextRecorder
-                    );
-                    if (!nestedCalls.isEmpty()) {
-                        row.put("nestedCalls", nestedCalls);
-                    }
-                }
-            } catch (Exception e) {
-                row.put("status", STATUS_ERROR);
-                row.put("reason", e.getMessage());
-            }
-
+            row.put("status", STATUS_SKIPPED);
+            row.put("reason", "Method is not eth_call.");
             output.add(row);
         }
 
         return output;
+    }
+
+    /**
+     * Decodes one call's {@code (to, data)} into {@code row}, stores its
+     * function/ABI context, and expands any nested multicall. Shared by the
+     * {@code eth_call} and {@code eth_sendRawTransaction} paths.
+     */
+    private void decodeCallInto(Map<String, Object> row, Web3DataDecoder decoder, String to, String data,
+                                String itemKey, String requestKey) throws Exception {
+        Map<String, Object> decodedData = decoder.decodeInput(to, data);
+        String decodedFunction = (String) decodedData.get("function");
+        String decodedAbi = decoder.getLastAbi();
+        if (decodedFunction != null && decodedAbi != null) {
+            RequestContextStore.storeContext(requestKey, itemKey, decodedFunction, decodedAbi);
+        }
+
+        row.put("status", STATUS_DECODED);
+        row.put("to", to);
+        row.put("function", decodedFunction);
+        row.put("args", decodedData.get("args"));
+        if (decodedData.get("decodeSource") != null) {
+            row.put("decodeSource", decodedData.get("decodeSource"));
+        }
+        if (Boolean.TRUE.equals(decodedData.get("isProxy"))) {
+            Map<String, Object> proxyInfo = new LinkedHashMap<>();
+            proxyInfo.put("isProxy", true);
+            proxyInfo.put("proxyTarget", decodedData.get("proxyTarget"));
+            proxyInfo.put("implementationAddress", decodedData.get("implementationAddress"));
+            proxyInfo.put("decodedUsing", decodedData.get("decodedUsing"));
+            row.put("proxy", proxyInfo);
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> decodedArgs = (Map<String, Object>) decodedData.get("args");
+        if (decodedFunction != null && decodedArgs != null) {
+            final Web3DataDecoder nestedDecoderRef = decoder;
+            MulticallRecursiveDecoder.NestedCallDecoder wrappedNestedDecoder = (target, callData) -> {
+                Map<String, Object> result = nestedDecoderRef.decodeInput(target, callData);
+                String innerAbi = nestedDecoderRef.getLastAbi();
+                if (result != null && innerAbi != null) {
+                    result.put(MulticallRecursiveDecoder.ABI_STASH_KEY, innerAbi);
+                }
+                return result;
+            };
+            final String capturedRequestKey = requestKey;
+            MulticallRecursiveDecoder.NestedContextRecorder contextRecorder =
+                    (path, fn, abi) -> RequestContextStore.storeContext(capturedRequestKey, path, fn, abi);
+            List<Map<String, Object>> nestedCalls = MulticallRecursiveDecoder.decodeNestedCalls(
+                    to,
+                    decodedFunction,
+                    decodedArgs,
+                    MULTICALL_MAX_DEPTH,
+                    wrappedNestedDecoder,
+                    itemKey,
+                    contextRecorder
+            );
+            if (!nestedCalls.isEmpty()) {
+                row.put("nestedCalls", nestedCalls);
+            }
+        }
+    }
+
+    /**
+     * Returns a decoder for {@code chainId}, memoized in {@code cache}. When the
+     * chain id is unresolved (-1) or not configured, returns a result carrying the
+     * specific, actionable reason to surface on the row instead.
+     */
+    private DecoderResult getOrBuildDecoder(int chainId, HttpRequestResponse requestResponse,
+                                            Map<Integer, DecoderResult> cache) {
+        DecoderResult cached = cache.get(chainId);
+        if (cached != null) {
+            return cached;
+        }
+
+        DecoderResult result;
+        if (chainId == -1) {
+            result = DecoderResult.unavailable(REASON_CHAIN_ID_UNRESOLVED);
+        } else {
+            ChainInfo chainInfo = config.getChain(chainId);
+            if (chainInfo == null) {
+                logging.logToError("No chain configuration found for chainId " + chainId);
+                result = DecoderResult.unavailable(chainNotConfiguredReason(chainId));
+            } else {
+                AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(),
+                        config.resolveExplorerAPIKey(chainInfo));
+                ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
+                result = DecoderResult.available(new Web3DataDecoder(proxyDetector, abiProvider, logging,
+                        new FourByteSignatureProvider(api)));
+            }
+        }
+        cache.put(chainId, result);
+        return result;
+    }
+
+    /** A built decoder, or the reason one could not be built for a chain id. */
+    private static final class DecoderResult {
+        final Web3DataDecoder decoder;
+        final String unavailableReason;
+
+        private DecoderResult(Web3DataDecoder decoder, String unavailableReason) {
+            this.decoder = decoder;
+            this.unavailableReason = unavailableReason;
+        }
+
+        static DecoderResult available(Web3DataDecoder decoder) {
+            return new DecoderResult(decoder, null);
+        }
+
+        static DecoderResult unavailable(String reason) {
+            return new DecoderResult(null, reason);
+        }
     }
 
     /**
