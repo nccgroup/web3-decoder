@@ -30,7 +30,7 @@ jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE // Exclude duplicate entries like META-INF/LICENSE
     manifest {
         attributes(
-            'Main-Class': 'com.nccgroup.web3decoder.ABIInputDecoder' // Define the main class in the manifest
+            'Main-Class': 'com.nccgroup.web3decoder.decoder.ABIInputDecoder' // Define the main class in the manifest
         )
     }
     from {
@@ -41,7 +41,7 @@ jar {
 }
 
 application {
-    mainClass = 'com.nccgroup.web3decoder.ABIInputDecoder' // Set the main class
+    mainClass = 'com.nccgroup.web3decoder.decoder.ABIInputDecoder' // Set the main class
 }
 
 // Create a task that runs build and then jar
