@@ -40,6 +40,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     private final RawEditor responseEditor;
     private final Logging logging;
     private final ObjectMapper objectMapper;
+    private final Web3RequestContextDecoder contextDecoder;
     private HttpRequestResponse requestResponse;
 
     private static DefaultPrettyPrinter buildPrettyPrinter() {
@@ -53,6 +54,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     public Web3ResponseEditor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext) {
         this.logging = api.logging();
         this.objectMapper = new ObjectMapper();
+        this.contextDecoder = new Web3RequestContextDecoder(api, config, logging);
         this.responseEditor = api.userInterface().createRawEditor(EditorOptions.READ_ONLY);
     }
 
@@ -71,8 +73,8 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
         }
 
         String requestKey = generateRequestKey(requestResponse.request());
-        if (requestKey == null || !RequestContextStore.hasAnyContext(requestKey)) {
-            responseEditor.setContents(byteArray("No function signature or ABI available for decoding.".getBytes()));
+        if (requestKey == null) {
+            responseEditor.setContents(byteArray("Unable to build request context key.".getBytes()));
             return;
         }
 
@@ -83,6 +85,14 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
         new SwingWorker<Object, Void>() {
             @Override
             protected Object doInBackground() throws Exception {
+                // A response only carries the raw result bytes; decoding them needs
+                // the request's function/ABI. If the Web3 Request tab hasn't already
+                // populated that context, decode the request here so a single send is
+                // enough. Runs off the EDT and may hit the network (chain id / ABI).
+                if (!RequestContextStore.hasAnyContext(requestKey)) {
+                    contextDecoder.decodeAndStore(requestResponse, requestKey);
+                }
+
                 String responseBody = requestResponse.response().bodyToString();
                 JsonNode responseRoot = objectMapper.readTree(responseBody);
 
@@ -198,11 +208,6 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
         }
 
         return rows;
-    }
-
-    private RequestContextStore.ContextEntry resolveContext(String requestKey, JsonNode responseItem, int index) {
-        ResolvedContext resolved = resolveContextWithKey(requestKey, responseItem, index);
-        return resolved == null ? null : resolved.entry;
     }
 
     private ResolvedContext resolveContextWithKey(String requestKey, JsonNode responseItem, int index) {
@@ -343,28 +348,30 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
             return false;
         }
 
-        String requestKey = generateRequestKey(requestResponse.request());
-        if (requestKey == null || !RequestContextStore.hasAnyContext(requestKey)) {
-            return false;
-        }
-
+        // Cheap, network-free gate: enable the tab whenever the request carries a
+        // decodable eth_call and the response is a JSON-RPC result. The decode
+        // context no longer needs to exist yet — setRequestResponse builds it off
+        // the EDT (decoding the request first if the Web3 Request tab hasn't).
         try {
+            JsonNode requestRoot = objectMapper.readTree(requestResponse.request().bodyToString());
+            boolean hasDecodableCall = Web3RequestContextDecoder.collectRpcItems(requestRoot).stream()
+                    .anyMatch(item -> item.isEthCall() && item.hasDecodeInputs());
+            if (!hasDecodableCall) {
+                return false;
+            }
+
             JsonNode jsonResponse = objectMapper.readTree(requestResponse.response().bodyToString());
             if (jsonResponse == null) {
                 return false;
             }
-
             if (jsonResponse.isObject()) {
-                return jsonResponse.has("result") && resolveContext(requestKey, jsonResponse, 0) != null;
+                return jsonResponse.has("result");
             }
-
             if (jsonResponse.isArray()) {
-                int index = 0;
                 for (JsonNode item : jsonResponse) {
-                    if (item != null && item.isObject() && item.has("result") && resolveContext(requestKey, item, index) != null) {
+                    if (item != null && item.isObject() && item.has("result")) {
                         return true;
                     }
-                    index++;
                 }
             }
         } catch (Exception e) {
@@ -390,11 +397,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     }
 
     private String generateRequestKey(HttpRequest request) {
-        if (request == null) {
-            return null;
-        }
-        String keyData = request.url() + request.bodyToString();
-        return Integer.toString(keyData.hashCode());
+        return Web3RequestContextDecoder.requestKey(request);
     }
 
     @Override
