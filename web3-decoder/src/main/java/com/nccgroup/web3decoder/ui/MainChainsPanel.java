@@ -63,35 +63,36 @@ public class MainChainsPanel extends JPanel {
      * Initializes the UI layout by arranging the ChainsListPanel, CachedAbisListPanel, and AbiEditorPanel.
      */
     private void initializeUI() {
-        setLayout(new GridLayout(1, 2)); // Two columns
+        setLayout(new BorderLayout());
 
-        // Left panel with two rows (Chains Management and Cached ABIs)
-        JPanel leftPanel = new JPanel();
-        leftPanel.setLayout(new GridLayout(2, 1)); // Two rows in the first column
+        JPanel optionsBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JCheckBox annotateToggle = new JCheckBox("Annotate Web3 traffic in history",
+                config.isHistoryAnnotationEnabled());
+        annotateToggle.setToolTipText("Label Proxy/HTTP history rows with the decoded Web3 function name. "
+                + "Turn off if it gets too noisy.");
+        annotateToggle.addActionListener(e -> config.setHistoryAnnotationEnabled(annotateToggle.isSelected()));
+        optionsBar.add(annotateToggle);
 
-        // Create titled panels for ChainsListPanel and CachedAbisListPanel
-        JPanel chainsPanelWithTitle = createTitledPanel("Chains Management", chainsListPanel);
-        JPanel cachedAbisPanelWithTitle = createTitledPanel("Cached ABIs", cachedAbisListPanel);
+        JPanel grid = new JPanel(new GridLayout(1, 2)); // Two columns
 
-        // Add Chains Management and Cached ABIs panels to the left column
-        leftPanel.add(chainsPanelWithTitle);
-        leftPanel.add(cachedAbisPanelWithTitle);
+        JPanel leftPanel = new JPanel(new GridLayout(2, 1));
+        leftPanel.add(createTitledPanel("Chains Management", chainsListPanel));
+        leftPanel.add(createTitledPanel("Cached ABIs", cachedAbisListPanel));
 
         JPanel rightPanel = new JPanel(new GridLayout(2, 1));
         rightPanel.add(createTitledPanel("ABI Editor", abiEditorPanel));
         rightPanel.add(createTitledPanel("Calldata Decode / Re-encode", calldataCodecPanel));
 
-        // Add both left and right panels to the main layout
-        add(leftPanel);
-        add(rightPanel);
+        grid.add(leftPanel);
+        grid.add(rightPanel);
 
-        // Set AbiSelectionListener
+        add(optionsBar, BorderLayout.NORTH);
+        add(grid, BorderLayout.CENTER);
+
         cachedAbisListPanel.setAbiSelectionListener((chainId, contractAddress, abi) -> {
             abiEditorPanel.setAbi(chainId, contractAddress, abi);
             calldataCodecPanel.setContext(chainId, contractAddress, abi);
         });
-
-        // Set AbiSaveListener
         abiEditorPanel.setAbiSaveListener(cachedAbisListPanel);
     }
 
