@@ -162,6 +162,44 @@ class Web3DataDecoderTest {
         assertTrue(exception.getMessage().contains("No ABI JSON available"));
     }
 
+    @Test
+    @DisplayName("Surfaces the missing-key reason in output when falling back to 4byte")
+    void testSurfacesLookupNoteOn4ByteFallback() throws Exception {
+        ProxyDetector proxyDetector = mock(ProxyDetector.class);
+        AbiProvider abiProvider = mock(AbiProvider.class);
+        Logging logging = mock(Logging.class);
+        FourByteSignatureProvider fourByte = mock(FourByteSignatureProvider.class);
+
+        when(proxyDetector.getImplementationAddress(CONTRACT)).thenReturn(null);
+        when(abiProvider.getAbi(CONTRACT)).thenReturn(null);
+        when(abiProvider.getLastLookupMessage()).thenReturn("Etherscan API key not set for chain 1 — add it under the \"Web3\" tab → Chains.");
+        when(fourByte.lookupFunctionSignatures("0x70a08231")).thenReturn(List.of("balanceOf(address)"));
+        when(fourByte.buildSyntheticAbiFromSignature("balanceOf(address)")).thenReturn(tokenAbiJson);
+
+        Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging, fourByte);
+        Map<String, Object> decoded = decoder.decodeInput(CONTRACT, balanceOfInput());
+
+        assertEquals("balanceOf(address)", decoded.get("function"));
+        assertEquals("4byte", decoded.get("decodeSource"));
+        assertTrue(((String) decoded.get("abiLookupNote")).contains("API key not set"));
+    }
+
+    @Test
+    @DisplayName("Total failure exception carries the specific lookup reason")
+    void testFailureExceptionCarriesReason() throws Exception {
+        ProxyDetector proxyDetector = mock(ProxyDetector.class);
+        AbiProvider abiProvider = mock(AbiProvider.class);
+
+        when(proxyDetector.getImplementationAddress(CONTRACT)).thenReturn(null);
+        when(abiProvider.getAbi(CONTRACT)).thenReturn(null);
+        when(abiProvider.getLastLookupMessage()).thenReturn("Rate limited by Etherscan for chain 1; try again shortly.");
+
+        Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, mock(Logging.class));
+
+        Exception exception = assertThrows(Exception.class, () -> decoder.decodeInput(CONTRACT, balanceOfInput()));
+        assertTrue(exception.getMessage().contains("Rate limited"));
+    }
+
     private static String balanceOfInput() {
         return FunctionEncoder.encode(new Function("balanceOf", List.of(new Address(OWNER)), List.of()));
     }

@@ -78,23 +78,31 @@ public class Web3DataDecoder {
             lastAbiJson = abiJson;
             decoded = ABIInputDecoder.decodeInput(lastAbiJson, inputData);
         } else {
+            String lookupNote = abiProvider.getLastLookupMessage();
+            if (lookupNote != null && !lookupNote.isBlank()) {
+                logging.logToError("ABI unavailable for " + contractAddress + ": " + lookupNote);
+            }
             if (fourByteSignatureProvider == null) {
-                if (proxyDetected) {
-                    throw new Exception("Failed to retrieve ABI for implementation contract at " + implementationAddress
-                            + " (proxy target " + contractAddress + ")");
-                }
-                throw new Exception("Failed to retrieve ABI for contract at " + contractAddress);
+                String base = proxyDetected
+                        ? "Failed to retrieve ABI for implementation contract at " + implementationAddress
+                                + " (proxy target " + contractAddress + ")"
+                        : "Failed to retrieve ABI for contract at " + contractAddress;
+                throw new Exception(appendReason(base, lookupNote));
             }
             try {
                 FourByteDecode fourByteDecode = decodeWithFourByte(inputData);
                 decoded = fourByteDecode.decoded;
                 lastAbiJson = fourByteDecode.syntheticAbiJson;
                 decodeSource = "4byte";
+                if (lookupNote != null && !lookupNote.isBlank()) {
+                    decoded.put("abiLookupNote", lookupNote);
+                }
             } catch (Exception fourByteFailure) {
                 String attempted = proxyDetected
                         ? ("implementation " + implementationAddress + " (proxy target " + contractAddress + ")")
                         : contractAddress;
-                throw new Exception("ABI lookup failed for " + attempted + "; " + fourByteFailure.getMessage());
+                String base = "ABI lookup failed for " + attempted + "; " + fourByteFailure.getMessage();
+                throw new Exception(appendReason(base, lookupNote));
             }
         }
 
@@ -108,6 +116,13 @@ public class Web3DataDecoder {
             decoded.put("implementationAddress", implementationAddress);
         }
         return decoded;
+    }
+
+    private static String appendReason(String base, String reason) {
+        if (reason == null || reason.isBlank()) {
+            return base;
+        }
+        return base + " — " + reason;
     }
 
     private FourByteDecode decodeWithFourByte(String inputData) throws Exception {
