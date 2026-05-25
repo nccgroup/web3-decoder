@@ -15,35 +15,29 @@ import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 /**
- * Non-blocking history annotation. The traffic-path method does only cheap string work:
- * it sets a placeholder note and enqueues a background job. A single background thread
- * runs the existing {@link Web3RequestContextDecoder} decode (which goes through the
- * Etherscan rate limiter) and rewrites the note via the mutable {@link Annotations}.
+ * Annotates history rows with the decoded Web3 function name (a multicall's inner
+ * calls, never the wrapper; a yellow highlight for raw transactions).
+ *
+ * <p><b>Why this is synchronous:</b> Burp snapshots a row's annotations at the moment
+ * the handler returns and does <em>not</em> retain the returned {@link Annotations}
+ * object, so mutating it later from a background thread has no effect on the recorded
+ * row. The note must therefore be computed and applied before returning. To keep that
+ * affordable, identical requests are served from {@link #noteCache}, and once a
+ * contract's ABI is fetched it is cached by {@link Web3RequestContextDecoder} /
+ * AbiProvider — so only the first call to a new contract pays a network round-trip,
+ * and Etherscan calls remain throttled by the shared rate limiter.
  */
 public class Web3HistoryAnnotator implements HttpHandler {
+
+    private static final int NOTE_CACHE_LIMIT = 5000;
 
     private final ExtensionConfig config;
     private final Logging logging;
     private final Web3RequestContextDecoder decoder;
-
-    // One background worker => naturally serialized, so the rate limiter spaces calls.
-    // Bounded queue with discard so a flood of traffic can never exhaust memory; dropped
-    // rows simply keep their placeholder until seen again.
-    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(
-            1, 1, 0L, TimeUnit.MILLISECONDS,
-            new LinkedBlockingQueue<>(1000),
-            r -> { Thread t = new Thread(r, "web3-annotator"); t.setDaemon(true); return t; },
-            new ThreadPoolExecutor.DiscardPolicy());
-
-    // Avoid decoding the same request twice while one is already queued/in-flight.
-    private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
+    private final Map<String, AnnotationNoteBuilder.Result> noteCache = new ConcurrentHashMap<>();
 
     public Web3HistoryAnnotator(MontoyaApi api, ExtensionConfig config) {
         this.config = config;
@@ -59,30 +53,34 @@ public class Web3HistoryAnnotator implements HttpHandler {
             return RequestToBeSentAction.continueWith(requestToBeSent);
         }
 
-        final HttpRequest request = requestToBeSent;
-        final String key = Web3RequestContextDecoder.requestKey(request);
-        final Annotations annotations = requestToBeSent.annotations();
-        annotations.setNotes("web3: …"); // placeholder, replaced by the background job
+        String key = Web3RequestContextDecoder.requestKey(requestToBeSent);
+        AnnotationNoteBuilder.Result result = (key == null) ? null : noteCache.get(key);
+        if (result == null) {
+            result = decodeNote(requestToBeSent, key);
+            if (key != null) {
+                if (noteCache.size() >= NOTE_CACHE_LIMIT) {
+                    noteCache.clear();
+                }
+                noteCache.put(key, result);
+            }
+        }
 
-        if (key != null && inFlight.add(key)) {
-            executor.execute(() -> resolveAndAnnotate(request, key, annotations));
+        Annotations annotations = requestToBeSent.annotations();
+        annotations.setNotes(result.notes());
+        if (result.isRawTransaction()) {
+            annotations.setHighlightColor(HighlightColor.YELLOW);
         }
         return RequestToBeSentAction.continueWith(requestToBeSent, annotations);
     }
 
-    private void resolveAndAnnotate(HttpRequest request, String key, Annotations annotations) {
+    private AnnotationNoteBuilder.Result decodeNote(HttpRequest request, String key) {
         try {
             HttpRequestResponse rr = HttpRequestResponse.httpRequestResponse(request, HttpResponse.httpResponse());
             List<Map<String, Object>> rows = decoder.decodeAndStore(rr, key);
-            AnnotationNoteBuilder.Result result = AnnotationNoteBuilder.build(rows);
-            annotations.setNotes(result.notes());
-            if (result.isRawTransaction()) {
-                annotations.setHighlightColor(HighlightColor.YELLOW);
-            }
+            return AnnotationNoteBuilder.build(rows);
         } catch (Exception e) {
             logging.logToError("Annotation decode failed: " + e.getMessage());
-        } finally {
-            inFlight.remove(key);
+            return new AnnotationNoteBuilder.Result("web3: (decode error)", false);
         }
     }
 
