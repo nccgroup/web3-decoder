@@ -4,7 +4,11 @@ plugins {
 }
 
 group 'com.nccgroup.web3-decoder'
-version '1.0.0'
+// Released builds get their version from the git tag (CI passes -PreleaseVersion=<tag>).
+// Local/dev builds fall back to 'dev'. The version is recorded in the JAR manifest
+// (Implementation-Version) — it is deliberately NOT part of the JAR filename, so the
+// local build path stays constant (see the `jar` task) and Burp can auto-reload it.
+version = findProperty('releaseVersion') ?: 'dev'
 
 java {
     // web3j 5.x requires Java 21; Burp Suite also runs extensions on its bundled JRE 21.
@@ -33,9 +37,14 @@ dependencies {
 
 jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE // Exclude duplicate entries like META-INF/LICENSE
+    // Keep a constant artifact name (web3-decoder.jar) regardless of version, so the
+    // build path never changes during development and Burp can auto-reload the extension.
+    // CI attaches a versioned copy to releases; the version still travels in the manifest.
+    archiveVersion = ''
     manifest {
         attributes(
-            'Main-Class': 'com.nccgroup.web3decoder.decoder.ABIInputDecoder' // Define the main class in the manifest
+            'Main-Class': 'com.nccgroup.web3decoder.decoder.ABIInputDecoder', // Define the main class in the manifest
+            'Implementation-Version': project.version
         )
     }
     from {

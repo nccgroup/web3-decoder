@@ -4,6 +4,34 @@ Web3 Decoder is a Burp Suite Extension that helps to analyze what is going on
 with the operations involving smart contracts of the web3. This is mainly JSON-RPC calls to Ethereum Nodes,
 and nodes of other compatible networks (like Polygon, Arbitrum, BSC...)
 
+## Download & Install
+
+Download the latest extension JAR — this link always serves the newest release:
+
+**[⬇ web3-decoder.jar (latest)](https://github.com/nccgroup/web3-decoder/releases/latest/download/web3-decoder.jar)**
+
+Older versions are on the [Releases page](https://github.com/nccgroup/web3-decoder/releases).
+
+Then load it in Burp Suite:
+
+1. Go to **Extensions → Installed → Add**.
+2. Set *Extension type* to **Java** and select the downloaded `web3-decoder.jar`.
+3. Click **Next** — the `Web3` tab and the `Web3 Request`/`Web3 Response` editor
+   tabs appear once it loads.
+
+> Requires a Burp release bundled with JRE 21 (current Burp Suite versions). The
+> JAR is self-contained — all dependencies (web3j, etc.) are included.
+
+### Building from source
+
+```bash
+./gradlew jar
+```
+
+The extension JAR is always written to a constant path — `web3-decoder/build/libs/web3-decoder.jar` —
+regardless of version, so you can point Burp at it once and let it auto-reload on
+rebuilds. Releasing is documented in [`docs/RELEASING.md`](docs/RELEASING.md).
+
 ## Documentation
 
 Detailed documentation lives in the [`docs/`](docs/) folder:
