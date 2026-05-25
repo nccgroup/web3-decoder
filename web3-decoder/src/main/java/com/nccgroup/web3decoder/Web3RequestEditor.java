@@ -118,6 +118,13 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
     }
 
     private String applySingleEdit(JsonNode editedRoot, JsonNode originalRoot) throws Exception {
+        ObjectNode singleRpc = resolveRpcObject(originalRoot, 0);
+        if (isSendRawTransaction(singleRpc)) {
+            // A signed raw transaction is read-only: re-encoding would require
+            // re-signing (out of scope). Return the request unchanged.
+            return objectMapper.writeValueAsString(originalRoot);
+        }
+
         String function = editedRoot.path("function").asText(null);
         JsonNode argsNode = editedRoot.get("args");
         if (function == null || argsNode == null) {
@@ -159,9 +166,14 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                 continue;
             }
 
+            int index = editedNode.path("index").asInt(-1);
+            if (index >= 0 && isSendRawTransaction(resolveRpcObject(originalRoot, index))) {
+                // Signed raw transaction: read-only, nothing to re-encode.
+                continue;
+            }
+
             String function = editedNode.path("function").asText(null);
             JsonNode argsNode = editedNode.get("args");
-            int index = editedNode.path("index").asInt(-1);
             if (function == null || argsNode == null || index < 0) {
                 throw new Exception("Decoded batch entry is missing index/function/args.");
             }
@@ -216,8 +228,15 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                         if (STATUS_DECODED.equals(single.get("status"))) {
                             Map<String, Object> orderedOutput = new LinkedHashMap<>();
                             orderedOutput.put("to", single.get("to"));
-                            orderedOutput.put("function", single.get("function"));
-                            orderedOutput.put("args", single.get("args"));
+                            if (single.get("transaction") != null) {
+                                orderedOutput.put("transaction", single.get("transaction"));
+                            }
+                            if (single.get("function") != null) {
+                                orderedOutput.put("function", single.get("function"));
+                            }
+                            if (single.get("args") != null) {
+                                orderedOutput.put("args", single.get("args"));
+                            }
                             if (single.get("decodeSource") != null) {
                                 orderedOutput.put("decodeSource", single.get("decodeSource"));
                             }
@@ -294,6 +313,10 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         }
 
         return (ObjectNode) first;
+    }
+
+    private boolean isSendRawTransaction(ObjectNode rpcObject) {
+        return rpcObject != null && "eth_sendRawTransaction".equals(rpcObject.path("method").asText());
     }
 
     /**
