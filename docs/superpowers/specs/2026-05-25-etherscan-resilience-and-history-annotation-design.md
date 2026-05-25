@@ -126,12 +126,21 @@ An **"Annotate Web3 traffic in history"** checkbox in the Web3 suite tab, persis
 in Preferences, **default ON**. The annotator no-ops when disabled.
 
 ## Risk / spike (do first)
-Background-warm depends on **mutating a retained `Annotations` reference
-re-rendering an already-recorded history row** in Montoya 2026.4. The API is
-explicitly mutable, which strongly implies support — but it is load-bearing, so the
-first task is a tiny spike to confirm. **Graceful fallback** if it does not
-live-update: the cache is still warmed, so the next identical request and any editor
-tab decode instantly.
+Background-warm depended on **mutating a retained `Annotations` reference
+re-rendering an already-recorded history row** in Montoya 2026.4.
+
+> **OUTCOME (2026-05-25): the spike FAILED.** Burp snapshots a row's annotations when
+> the HTTP handler returns and does not retain the returned `Annotations` object, so
+> the background thread's `setNotes()` never reached the recorded row — every row
+> stayed on the `web3: …` placeholder. **Resolution:** the annotator now decodes
+> **synchronously** inside the handler and returns the final note via `continueWith`
+> (the same synchronous path that made the placeholder appear). A per-request note
+> cache plus the persistent ABI cache keep this affordable: only the first call to a
+> new contract pays a network round-trip; repeats and other calls to the same
+> contract resolve from cache. Tradeoff: that first call's request is briefly held
+> (cache hit = instant; miss = one rate-limited Etherscan fetch). The toggle disables
+> it. A future non-blocking variant could decode cache/builtin-only synchronously and
+> show selectors until a background warm caches the ABI.
 
 ## Testing
 JUnit 5 + Mockito:
