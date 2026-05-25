@@ -226,7 +226,7 @@ class ABIInputDecoderTest {
         assertEquals("setTuple((address,uint256))", decoded.get("function"));
 
         Map<String, Object> args = castMap(decoded.get("args"));
-        assertEquals(List.of(ADDRESS, BigInteger.valueOf(99)), args.get("order"));
+        assertEquals(Map.of("owner", ADDRESS, "amount", BigInteger.valueOf(99)), args.get("order"));
 
         String reEncoded = ABIInputDecoder.encodeInput(edgeCaseAbiJson, "setTuple((address,uint256))", Map.of("order", orderArg));
         assertEquals(inputData, reEncoded);
@@ -248,7 +248,10 @@ class ABIInputDecoderTest {
         Object echoed = output.get("echoed");
         assertInstanceOf(List.class, echoed);
         assertEquals(
-                List.of(List.of(true, "0x1234"), List.of(false, "0xabcd")),
+                List.of(
+                        Map.of("success", true, "returnData", "0x1234"),
+                        Map.of("success", false, "returnData", "0xabcd")
+                ),
                 echoed
         );
     }

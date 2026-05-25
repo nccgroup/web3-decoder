@@ -46,12 +46,23 @@ public class Web3DataDecoder {
         String abiJson = null;
 
         if (proxyDetected) {
-            // Fetch the ABI for the implementation contract
+            // Prefer the implementation contract ABI when a proxy is detected.
             String abi = abiProvider.getAbi(implementationAddress);
             if (abi != null) {
                 abiJson = abi;
                 decodeSource = abiProvider.getLastAbiSource();
                 decodedUsingAddress = implementationAddress;
+            } else {
+                // Fall back to an ABI stored against the proxy address itself —
+                // users commonly cache ABIs under the address they see in the
+                // calldata, not the resolved implementation.
+                abi = abiProvider.getAbi(contractAddress);
+                if (abi != null) {
+                    abiJson = abi;
+                    decodeSource = abiProvider.getLastAbiSource();
+                    decodedUsingAddress = contractAddress;
+                    proxyDetected = false;
+                }
             }
         } else {
             // Fetch the ABI for the original contract
@@ -69,14 +80,22 @@ public class Web3DataDecoder {
         } else {
             if (fourByteSignatureProvider == null) {
                 if (proxyDetected) {
-                    throw new Exception("Failed to retrieve ABI for implementation contract at " + implementationAddress);
+                    throw new Exception("Failed to retrieve ABI for implementation contract at " + implementationAddress
+                            + " (proxy target " + contractAddress + ")");
                 }
                 throw new Exception("Failed to retrieve ABI for contract at " + contractAddress);
             }
-            FourByteDecode fourByteDecode = decodeWithFourByte(inputData);
-            decoded = fourByteDecode.decoded;
-            lastAbiJson = fourByteDecode.syntheticAbiJson;
-            decodeSource = "4byte";
+            try {
+                FourByteDecode fourByteDecode = decodeWithFourByte(inputData);
+                decoded = fourByteDecode.decoded;
+                lastAbiJson = fourByteDecode.syntheticAbiJson;
+                decodeSource = "4byte";
+            } catch (Exception fourByteFailure) {
+                String attempted = proxyDetected
+                        ? ("implementation " + implementationAddress + " (proxy target " + contractAddress + ")")
+                        : contractAddress;
+                throw new Exception("ABI lookup failed for " + attempted + "; " + fourByteFailure.getMessage());
+            }
         }
 
         decoded.put("isProxy", proxyDetected);

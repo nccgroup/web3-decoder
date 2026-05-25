@@ -28,6 +28,22 @@ public final class MulticallRecursiveDecoder {
         Map<String, Object> decode(String target, String callData) throws Exception;
     }
 
+    /**
+     * Receives per-nested-call decode context. The path is hierarchical and
+     * stable across the request/response pair (e.g. "index:0/nested:3").
+     */
+    @FunctionalInterface
+    public interface NestedContextRecorder {
+        void record(String path, String function, String abiJson);
+    }
+
+    /**
+     * Stash key the {@link NestedCallDecoder} can use to hand the ABI used for
+     * a nested decode back to this class. The key is removed before the node
+     * is returned so it never appears in the user-facing JSON output.
+     */
+    public static final String ABI_STASH_KEY = "__abiJson";
+
     private static final class NestedCallDescriptor {
         private final String target;
         private final String callData;
@@ -59,6 +75,18 @@ public final class MulticallRecursiveDecoder {
             int maxDepth,
             NestedCallDecoder decoder
     ) {
+        return decodeNestedCalls(target, functionSignature, args, maxDepth, decoder, null, null);
+    }
+
+    public static List<Map<String, Object>> decodeNestedCalls(
+            String target,
+            String functionSignature,
+            Map<String, Object> args,
+            int maxDepth,
+            NestedCallDecoder decoder,
+            String basePath,
+            NestedContextRecorder recorder
+    ) {
         if (!isSupportedMulticall(target, functionSignature) || args == null || decoder == null || maxDepth < 1) {
             return Collections.emptyList();
         }
@@ -68,18 +96,22 @@ public final class MulticallRecursiveDecoder {
             return Collections.emptyList();
         }
 
-        return decodeDescriptors(descriptors, 1, maxDepth, decoder);
+        return decodeDescriptors(descriptors, 1, maxDepth, decoder, basePath, recorder);
     }
 
     private static List<Map<String, Object>> decodeDescriptors(
             List<NestedCallDescriptor> descriptors,
             int depth,
             int maxDepth,
-            NestedCallDecoder decoder
+            NestedCallDecoder decoder,
+            String basePath,
+            NestedContextRecorder recorder
     ) {
         List<Map<String, Object>> output = new ArrayList<>();
 
-        for (NestedCallDescriptor descriptor : descriptors) {
+        for (int i = 0; i < descriptors.size(); i++) {
+            NestedCallDescriptor descriptor = descriptors.get(i);
+            String currentPath = basePath == null ? null : basePath + "/nested:" + i;
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("depth", depth);
             node.put("target", descriptor.target);
@@ -112,6 +144,8 @@ public final class MulticallRecursiveDecoder {
                 String function = decoded == null ? null : (String) decoded.get("function");
                 @SuppressWarnings("unchecked")
                 Map<String, Object> args = decoded == null ? null : (Map<String, Object>) decoded.get("args");
+                Object abiStash = decoded == null ? null : decoded.remove(ABI_STASH_KEY);
+                String abiJson = abiStash instanceof String ? (String) abiStash : null;
 
                 if (function == null || args == null) {
                     node.put("status", STATUS_ERROR);
@@ -136,10 +170,15 @@ public final class MulticallRecursiveDecoder {
                     node.put("proxy", proxyInfo);
                 }
 
+                if (recorder != null && currentPath != null && abiJson != null) {
+                    recorder.record(currentPath, function, abiJson);
+                }
+
                 if (isSupportedMulticall(descriptor.target, function)) {
                     List<NestedCallDescriptor> nestedDescriptors = extractDescriptors(function, args);
                     if (!nestedDescriptors.isEmpty()) {
-                        List<Map<String, Object>> nested = decodeDescriptors(nestedDescriptors, depth + 1, maxDepth, decoder);
+                        List<Map<String, Object>> nested = decodeDescriptors(
+                                nestedDescriptors, depth + 1, maxDepth, decoder, currentPath, recorder);
                         node.put("nestedCalls", nested);
                     }
                 }
@@ -159,19 +198,32 @@ public final class MulticallRecursiveDecoder {
     private static List<NestedCallDescriptor> extractDescriptors(String functionSignature, Map<String, Object> args) {
         Object callsObject = args.get("calls");
         if (!(callsObject instanceof List<?>)) {
-            return Collections.emptyList();
+            // Fallback for synthetic 4byte-derived ABIs whose parameter names are
+            // generic (param0, param1, ...). All supported multicall signatures
+            // have exactly one tuple-array argument, so the first List value is it.
+            callsObject = null;
+            for (Object value : args.values()) {
+                if (value instanceof List<?>) {
+                    callsObject = value;
+                    break;
+                }
+            }
+            if (callsObject == null) {
+                return Collections.emptyList();
+            }
         }
 
         List<?> calls = (List<?>) callsObject;
         List<NestedCallDescriptor> descriptors = new ArrayList<>();
 
         for (Object call : calls) {
-            if (!(call instanceof List<?>)) {
+            // A call tuple may be a positional list ([target, ...]) or, when the
+            // ABI carries component names, a map ({target, callData, ...}).
+            if (!(call instanceof List<?>) && !(call instanceof Map<?, ?>)) {
                 continue;
             }
 
-            List<?> tuple = (List<?>) call;
-            NestedCallDescriptor descriptor = buildDescriptor(functionSignature, tuple);
+            NestedCallDescriptor descriptor = buildDescriptor(functionSignature, call);
             if (descriptor != null) {
                 descriptors.add(descriptor);
             }
@@ -180,32 +232,59 @@ public final class MulticallRecursiveDecoder {
         return descriptors;
     }
 
-    private static NestedCallDescriptor buildDescriptor(String functionSignature, List<?> tuple) {
+    private static NestedCallDescriptor buildDescriptor(String functionSignature, Object call) {
         switch (functionSignature) {
             case "aggregate((address,bytes)[])":
             case "tryAggregate(bool,(address,bytes)[])":
             case "blockAndAggregate(bool,(address,bytes)[])":
-            case "tryBlockAndAggregate(bool,(address,bytes)[])":
-                if (tuple.size() < 2) {
+            case "tryBlockAndAggregate(bool,(address,bytes)[])": {
+                String target = asString(field(call, 0, "target"));
+                Object callData = field(call, 1, "callData");
+                if (target == null || callData == null) {
                     return null;
                 }
-                return new NestedCallDescriptor(asString(tuple.get(0)), asString(tuple.get(1)), null, null);
+                return new NestedCallDescriptor(target, asString(callData), null, null);
+            }
 
-            case "aggregate3((address,bool,bytes)[])":
-                if (tuple.size() < 3) {
+            case "aggregate3((address,bool,bytes)[])": {
+                String target = asString(field(call, 0, "target"));
+                Object allowFailure = field(call, 1, "allowFailure");
+                Object callData = field(call, 2, "callData");
+                if (target == null || callData == null) {
                     return null;
                 }
-                return new NestedCallDescriptor(asString(tuple.get(0)), asString(tuple.get(2)), tuple.get(1), null);
+                return new NestedCallDescriptor(target, asString(callData), allowFailure, null);
+            }
 
-            case "aggregate3Value((address,bool,uint256,bytes)[])":
-                if (tuple.size() < 4) {
+            case "aggregate3Value((address,bool,uint256,bytes)[])": {
+                String target = asString(field(call, 0, "target"));
+                Object allowFailure = field(call, 1, "allowFailure");
+                Object value = field(call, 2, "value");
+                Object callData = field(call, 3, "callData");
+                if (target == null || callData == null) {
                     return null;
                 }
-                return new NestedCallDescriptor(asString(tuple.get(0)), asString(tuple.get(3)), tuple.get(1), tuple.get(2));
+                return new NestedCallDescriptor(target, asString(callData), allowFailure, value);
+            }
 
             default:
                 return null;
         }
+    }
+
+    /**
+     * Reads a call-tuple field either by name (named-map decode) or by position
+     * (positional-list decode / synthetic 4byte ABIs without component names).
+     */
+    private static Object field(Object call, int index, String name) {
+        if (call instanceof Map<?, ?>) {
+            return ((Map<?, ?>) call).get(name);
+        }
+        if (call instanceof List<?>) {
+            List<?> list = (List<?>) call;
+            return index < list.size() ? list.get(index) : null;
+        }
+        return null;
     }
 
     private static String asString(Object value) {

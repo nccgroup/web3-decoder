@@ -90,12 +90,12 @@ class ABIInputDecoderRealTransactionsTest {
                 assertInstanceOf(List.class, args.get("calls"));
                 List<?> calls = (List<?>) args.get("calls");
                 assertEquals(1, calls.size());
-                assertInstanceOf(List.class, calls.get(0));
-                List<?> call0 = (List<?>) calls.get(0);
-                assertEquals("0x06ef1dcf87e419c48b94a331b252819fadbd63ef", call0.get(0));
-                assertEquals(true, call0.get(1));
-                assertInstanceOf(String.class, call0.get(2));
-                assertTrue(((String) call0.get(2)).startsWith("0xb2406d94"));
+                assertInstanceOf(Map.class, calls.get(0));
+                Map<?, ?> call0 = (Map<?, ?>) calls.get(0);
+                assertEquals("0x06ef1dcf87e419c48b94a331b252819fadbd63ef", call0.get("target"));
+                assertEquals(true, call0.get("allowFailure"));
+                assertInstanceOf(String.class, call0.get("callData"));
+                assertTrue(((String) call0.get("callData")).startsWith("0xb2406d94"));
                 break;
 
             case "usdc_permit":

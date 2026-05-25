@@ -19,8 +19,12 @@ import java.util.Map;
 
 import javax.swing.SwingWorker;
 
+import com.fasterxml.jackson.core.util.DefaultIndenter;
+import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
+import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 
@@ -31,10 +35,20 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     private static final String STATUS_SKIPPED = "skipped";
     private static final String STATUS_ERROR = "error";
 
+    private static final DefaultPrettyPrinter PRETTY_PRINTER = buildPrettyPrinter();
+
     private final RawEditor responseEditor;
     private final Logging logging;
     private final ObjectMapper objectMapper;
     private HttpRequestResponse requestResponse;
+
+    private static DefaultPrettyPrinter buildPrettyPrinter() {
+        DefaultIndenter indenter = new DefaultIndenter("  ", DefaultIndenter.SYS_LF);
+        DefaultPrettyPrinter pp = new DefaultPrettyPrinter();
+        pp.indentObjectsWith(indenter);
+        pp.indentArraysWith(indenter);
+        return pp;
+    }
 
     public Web3ResponseEditor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext) {
         this.logging = api.logging();
@@ -84,8 +98,8 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
                     return null;
                 }
 
-                RequestContextStore.ContextEntry context = resolveContext(requestKey, responseRoot, 0);
-                if (context == null || !responseRoot.has("result")) {
+                ResolvedContext resolved = resolveContextWithKey(requestKey, responseRoot, 0);
+                if (resolved == null || !responseRoot.has("result")) {
                     return null;
                 }
 
@@ -95,8 +109,10 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
                 }
 
                 Web3DataDecoder decoder = new Web3DataDecoder(null, null, logging);
-                decoder.setLastAbiJson(context.abiJson());
-                return decoder.decodeOutput(context.functionSignature(), resultData);
+                decoder.setLastAbiJson(resolved.entry.abiJson());
+                Map<String, Object> decoded = decoder.decodeOutput(resolved.entry.functionSignature(), resultData);
+                enrichMulticallReturnData(requestKey, resolved.itemKey, resolved.entry.functionSignature(), decoded);
+                return decoded;
             }
 
             @Override
@@ -108,7 +124,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
                         return;
                     }
 
-                    String jsonOutput = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(decoded);
+                    String jsonOutput = objectMapper.writer(PRETTY_PRINTER).writeValueAsString(decoded);
                     responseEditor.setContents(byteArray(jsonOutput.getBytes()));
                 } catch (Exception e) {
                     logging.logToError("Error decoding response: " + e.getMessage());
@@ -146,8 +162,8 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
                 continue;
             }
 
-            RequestContextStore.ContextEntry context = resolveContext(requestKey, item, index);
-            if (context == null) {
+            ResolvedContext resolved = resolveContextWithKey(requestKey, item, index);
+            if (resolved == null) {
                 row.put("status", STATUS_SKIPPED);
                 row.put("reason", "No decode context found for this response item.");
                 rows.add(row);
@@ -166,10 +182,11 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
 
             try {
                 Web3DataDecoder decoder = new Web3DataDecoder(null, null, logging);
-                decoder.setLastAbiJson(context.abiJson());
-                Map<String, Object> decoded = decoder.decodeOutput(context.functionSignature(), resultData);
+                decoder.setLastAbiJson(resolved.entry.abiJson());
+                Map<String, Object> decoded = decoder.decodeOutput(resolved.entry.functionSignature(), resultData);
+                enrichMulticallReturnData(requestKey, resolved.itemKey, resolved.entry.functionSignature(), decoded);
                 row.put("status", STATUS_DECODED);
-                row.put("function", context.functionSignature());
+                row.put("function", resolved.entry.functionSignature());
                 row.put("output", decoded.get("output"));
             } catch (Exception e) {
                 row.put("status", STATUS_ERROR);
@@ -184,19 +201,140 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     }
 
     private RequestContextStore.ContextEntry resolveContext(String requestKey, JsonNode responseItem, int index) {
+        ResolvedContext resolved = resolveContextWithKey(requestKey, responseItem, index);
+        return resolved == null ? null : resolved.entry;
+    }
+
+    private ResolvedContext resolveContextWithKey(String requestKey, JsonNode responseItem, int index) {
         if (responseItem != null && responseItem.has("id") && !responseItem.get("id").isNull()) {
-            RequestContextStore.ContextEntry byId = RequestContextStore.getContext(requestKey, "id:" + responseItem.get("id").asText());
+            String idKey = "id:" + responseItem.get("id").asText();
+            RequestContextStore.ContextEntry byId = RequestContextStore.getContext(requestKey, idKey);
             if (byId != null) {
-                return byId;
+                return new ResolvedContext(idKey, byId);
             }
         }
 
-        RequestContextStore.ContextEntry byIndex = RequestContextStore.getContext(requestKey, "index:" + index);
+        String indexKey = "index:" + index;
+        RequestContextStore.ContextEntry byIndex = RequestContextStore.getContext(requestKey, indexKey);
         if (byIndex != null) {
-            return byIndex;
+            return new ResolvedContext(indexKey, byIndex);
         }
 
-        return RequestContextStore.getLegacyContext(requestKey);
+        RequestContextStore.ContextEntry legacy = RequestContextStore.getLegacyContext(requestKey);
+        if (legacy != null) {
+            return new ResolvedContext(null, legacy);
+        }
+        return null;
+    }
+
+    private static final class ResolvedContext {
+        final String itemKey;
+        final RequestContextStore.ContextEntry entry;
+
+        ResolvedContext(String itemKey, RequestContextStore.ContextEntry entry) {
+            this.itemKey = itemKey;
+            this.entry = entry;
+        }
+    }
+
+    /**
+     * Walk a decoded multicall output and decode each inner {@code returnData}
+     * against the per-call context stashed during request decoding. Mutates
+     * {@code decodedTopLevel} in place. Recurses for nested multicalls.
+     */
+    static void enrichMulticallReturnData(
+            String requestKey,
+            String parentItemKey,
+            String parentFunction,
+            Map<String, Object> decodedTopLevel
+    ) {
+        if (requestKey == null || parentItemKey == null) {
+            return;
+        }
+        if (!MulticallRecursiveDecoder.isSupportedMulticall(null, parentFunction)) {
+            return;
+        }
+        Object outputObj = decodedTopLevel.get("output");
+        if (!(outputObj instanceof Map)) {
+            return;
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> output = (Map<String, Object>) outputObj;
+        Object returnDataObj = output.get("returnData");
+        if (!(returnDataObj instanceof List)) {
+            return;
+        }
+        List<?> entries = (List<?>) returnDataObj;
+        List<Object> enriched = new ArrayList<>(entries.size());
+        for (int i = 0; i < entries.size(); i++) {
+            String childPath = parentItemKey + "/nested:" + i;
+            enriched.add(decodeNestedReturnEntry(requestKey, childPath, entries.get(i)));
+        }
+        output.put("returnData", enriched);
+    }
+
+    private static Object decodeNestedReturnEntry(String requestKey, String childPath, Object entry) {
+        String hex;
+        boolean success = true;
+        Map<String, Object> base = new LinkedHashMap<>();
+
+        if (entry instanceof String) {
+            // aggregate(...) — entries are raw bytes hex.
+            hex = (String) entry;
+            base.put("returnData", hex);
+        } else if (entry instanceof List<?>) {
+            // aggregate3 / tryAggregate / *blockAndAggregate — each entry is a
+            // (bool success, bytes returnData) tuple, returned positionally.
+            List<?> tuple = (List<?>) entry;
+            if (tuple.size() < 2) {
+                return entry;
+            }
+            Object successObj = tuple.get(0);
+            Object hexObj = tuple.get(1);
+            if (successObj instanceof Boolean) {
+                success = (Boolean) successObj;
+            }
+            hex = hexObj instanceof String ? (String) hexObj : null;
+            base.put("success", success);
+            base.put("returnData", hex);
+        } else if (entry instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> map = (Map<String, Object>) entry;
+            base.putAll(map);
+            Object hexObj = map.get("returnData");
+            hex = hexObj instanceof String ? (String) hexObj : null;
+            Object successObj = map.get("success");
+            if (successObj instanceof Boolean) {
+                success = (Boolean) successObj;
+            }
+        } else {
+            return entry;
+        }
+
+        RequestContextStore.ContextEntry ctx = RequestContextStore.getContext(requestKey, childPath);
+        if (ctx == null) {
+            return base;
+        }
+        if (!success || hex == null || hex.isEmpty() || "0x".equalsIgnoreCase(hex)) {
+            // Nothing to decode — preserve the raw entry but note the function we'd have used.
+            base.put("function", ctx.functionSignature());
+            return base;
+        }
+
+        try {
+            Map<String, Object> decoded = ABIInputDecoder.decodeOutput(ctx.abiJson(), ctx.functionSignature(), hex);
+            if (MulticallRecursiveDecoder.isSupportedMulticall(null, ctx.functionSignature())) {
+                enrichMulticallReturnData(requestKey, childPath, ctx.functionSignature(), decoded);
+            }
+            base.put("decoded", decoded);
+        } catch (Exception e) {
+            Map<String, Object> error = new LinkedHashMap<>();
+            error.put("function", ctx.functionSignature());
+            error.put("status", STATUS_ERROR);
+            error.put("reason", e.getMessage());
+            base.put("decoded", error);
+        }
+        return base;
     }
 
     @Override

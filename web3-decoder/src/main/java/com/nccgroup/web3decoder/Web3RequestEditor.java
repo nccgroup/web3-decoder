@@ -324,12 +324,26 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                         @SuppressWarnings("unchecked")
                         Map<String, Object> decodedArgs = (Map<String, Object>) decodedData.get("args");
                         if (decodedFunction != null && decodedArgs != null) {
+                            final Web3DataDecoder nestedDecoderRef = decoder;
+                            MulticallRecursiveDecoder.NestedCallDecoder wrappedNestedDecoder = (target, callData) -> {
+                                Map<String, Object> result = nestedDecoderRef.decodeInput(target, callData);
+                                String innerAbi = nestedDecoderRef.getLastAbi();
+                                if (result != null && innerAbi != null) {
+                                    result.put(MulticallRecursiveDecoder.ABI_STASH_KEY, innerAbi);
+                                }
+                                return result;
+                            };
+                            final String capturedRequestKey = requestKey;
+                            MulticallRecursiveDecoder.NestedContextRecorder contextRecorder =
+                                    (path, fn, abi) -> RequestContextStore.storeContext(capturedRequestKey, path, fn, abi);
                             List<Map<String, Object>> nestedCalls = MulticallRecursiveDecoder.decodeNestedCalls(
                                     item.contractAddress,
                                     decodedFunction,
                                     decodedArgs,
                                     MULTICALL_MAX_DEPTH,
-                                    decoder::decodeInput
+                                    wrappedNestedDecoder,
+                                    item.itemKey,
+                                    contextRecorder
                             );
                             if (!nestedCalls.isEmpty()) {
                                 row.put("nestedCalls", nestedCalls);

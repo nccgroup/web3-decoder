@@ -11,6 +11,7 @@ import burp.api.montoya.logging.Logging;
 public class AbiProvider implements IAbiProvider {
 
     private final IAbiProvider cachedAbiProvider;
+    private final IAbiProvider builtinAbiProvider;
     private final IAbiProvider etherscanAbiProvider;
     private final CachedAbis cachedAbis;
     private final int chainId;
@@ -24,6 +25,7 @@ public class AbiProvider implements IAbiProvider {
         this.logging = api.logging();
         this.blockExplorer = blockExplorer == null ? "" : blockExplorer.trim();
         this.cachedAbiProvider = new CachedAbiProvider(api, chainId);
+        this.builtinAbiProvider = new BuiltinAbiProvider();
         this.etherscanAbiProvider = new EtherscanAbiProvider(api, chainId, blockExplorer, apiKey);
     }
 
@@ -36,6 +38,13 @@ public class AbiProvider implements IAbiProvider {
             lastAbiSource = "cache";
             //logging.logToOutput("ABI retrieved from cache for contract: " + contractAddress);
             return cachedAbi;
+        }
+
+        // Next, try bundled ABIs (e.g. Multicall3 at its canonical cross-chain address)
+        String builtinAbi = builtinAbiProvider.getAbi(contractAddress);
+        if (builtinAbi != null) {
+            lastAbiSource = "builtin";
+            return builtinAbi;
         }
 
         if (blockExplorer.isEmpty()) {

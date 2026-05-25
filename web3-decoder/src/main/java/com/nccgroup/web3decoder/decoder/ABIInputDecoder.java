@@ -71,7 +71,7 @@ public class ABIInputDecoder {
                         if (name == null || name.isEmpty()) {
                             name = "param" + i; // Assign a default name if not provided
                         }
-                        Object value = extractValue(decodedInput.get(i));
+                        Object value = extractValueNamed(decodedInput.get(i), inputs.get(i), abiList);
                         args.put(name, value);
                     }
     
@@ -119,6 +119,88 @@ public class ABIInputDecoder {
         } else {
             return type.getValue();
         }
+    }
+
+    /**
+     * Like {@link #extractValue(Type)} but uses the parameter's ABI definition to
+     * render structs/tuples as ordered name -> value maps. Arrays recurse on their
+     * element definition; leaf values delegate to {@link #extractValue(Type)}.
+     * Tuples whose components are unnamed (e.g. synthetic 4byte ABIs) stay as
+     * positional lists.
+     */
+    private static Object extractValueNamed(Type type, Map<String, Object> definition, List<Map<String, Object>> abiList) {
+        if (definition == null) {
+            return extractValue(type);
+        }
+
+        // NOTE: order matters. web3j's StaticStruct/DynamicStruct extend
+        // StaticArray/DynamicArray, so structs must be matched before arrays.
+        if (type instanceof DynamicStruct || type instanceof StaticStruct) {
+            List<Type> components = (type instanceof DynamicStruct)
+                    ? ((DynamicStruct) type).getValue()
+                    : ((StaticStruct) type).getValue();
+
+            List<Map<String, Object>> componentDefs;
+            try {
+                componentDefs = getStructComponents(definition, abiList);
+            } catch (ClassNotFoundException e) {
+                componentDefs = null;
+            }
+
+            if (componentDefs == null || componentDefs.size() != components.size() || !allComponentsNamed(componentDefs)) {
+                List<Object> values = new ArrayList<>();
+                for (Type component : components) {
+                    values.add(extractValue(component));
+                }
+                return values;
+            }
+
+            Map<String, Object> named = new LinkedHashMap<>();
+            for (int i = 0; i < components.size(); i++) {
+                named.put((String) componentDefs.get(i).get("name"),
+                        extractValueNamed(components.get(i), componentDefs.get(i), abiList));
+            }
+            return named;
+        }
+
+        if (type instanceof DynamicArray || type instanceof StaticArray) {
+            Map<String, Object> elementDefinition = arrayElementDefinition(definition);
+            List<?> elements = (type instanceof DynamicArray)
+                    ? ((DynamicArray<?>) type).getValue()
+                    : ((StaticArray<?>) type).getValue();
+            List<Object> values = new ArrayList<>();
+            for (Object elem : elements) {
+                values.add(extractValueNamed((Type) elem, elementDefinition, abiList));
+            }
+            return values;
+        }
+
+        return extractValue(type);
+    }
+
+    private static boolean allComponentsNamed(List<Map<String, Object>> componentDefs) {
+        for (Map<String, Object> def : componentDefs) {
+            Object name = def.get("name");
+            if (!(name instanceof String) || ((String) name).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<String, Object> arrayElementDefinition(Map<String, Object> definition) {
+        String solidityType = normalizeSolidityType((String) definition.get("type"));
+        String baseType;
+        if (solidityType.endsWith("[]")) {
+            baseType = solidityType.substring(0, solidityType.length() - 2);
+        } else if (solidityType.matches("^.*\\[\\d+\\]$")) {
+            baseType = solidityType.substring(0, solidityType.indexOf('['));
+        } else {
+            baseType = solidityType;
+        }
+        Map<String, Object> elementDefinition = cloneParameterDefinition(definition);
+        elementDefinition.put("type", baseType);
+        return elementDefinition;
     }
 
     // Method to build function signature (e.g., myFunction(address,uint256))
@@ -567,7 +649,7 @@ public class ABIInputDecoder {
             if (name == null || name.isEmpty()) {
                 name = "output" + i; // Assign a default name if not provided
             }
-            Object value = extractValue(decodedOutput.get(i));
+            Object value = extractValueNamed(decodedOutput.get(i), outputs.get(i), abiList);
             outputValues.put(name, value);
         }
 
@@ -662,14 +744,30 @@ public class ABIInputDecoder {
         String className = ABIInputDecoder.class.getName() + "$GeneratedStruct$" + Numeric.cleanHexPrefix(Hash.sha3String(canonicalType)).substring(0, 16);
 
         try {
-            Class<? extends Type> generatedClass = (Class<? extends Type>) new ByteBuddy()
-                    .subclass(superClass)
+            // NO_CONSTRUCTORS so the only public constructor is the component one we
+            // define below. web3j's nested-struct sizing reads getConstructors()[0]
+            // (unfiltered); ByteBuddy's default strategy would also mirror the super
+            // Type[]/List constructors, making [0] a 1-arg constructor and corrupting
+            // the computed word length of nested static structs.
+            net.bytebuddy.dynamic.DynamicType.Builder<?> builder = new ByteBuddy()
+                    .subclass(superClass, net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy.Default.NO_CONSTRUCTORS)
                     .name(className)
                     .defineMethod("getTypeAsString", String.class, Visibility.PUBLIC)
                     .intercept(FixedValue.value(canonicalType))
                     .defineConstructor(Visibility.PUBLIC)
                     .withParameters(constructorParameterTypes)
-                    .intercept(MethodCall.invoke(superClass.getConstructor(Type[].class)).onSuper().withArgumentArray())
+                    .intercept(MethodCall.invoke(superClass.getConstructor(Type[].class)).onSuper().withArgumentArray());
+
+            // web3j's TypeDecoder.decodeStaticStructElement sizes nested structs via
+            // classType.getDeclaredFields()[i] (mirroring its own generated structs).
+            // Declare one public field per component, in constructor-parameter order,
+            // so nested static structs decode instead of throwing IndexOutOfBounds.
+            for (int i = 0; i < constructorParameterTypes.length; i++) {
+                builder = builder.defineField("field" + i, constructorParameterTypes[i], Visibility.PUBLIC);
+            }
+
+            @SuppressWarnings("unchecked")
+            Class<? extends Type> generatedClass = (Class<? extends Type>) builder
                     .make()
                     .load(ABIInputDecoder.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION)
                     .getLoaded();
