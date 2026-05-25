@@ -11,6 +11,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
+import com.nccgroup.web3decoder.abi.EtherscanResponseClassifier.Classification;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -26,6 +28,20 @@ public class EtherscanAbiProvider implements IAbiProvider {
     private final String apiKey;
     private final int chainId;
     private final String blockExplorer;
+
+    private static final int MAX_RETRIES = 2;          // few quick retries
+    private static final long RETRY_WAIT_MILLIS = 1000; // ~1s fixed wait
+
+    private AbiLookupStatus lastStatus = AbiLookupStatus.ERROR;
+    private String lastMessage = "";
+
+    public AbiLookupStatus getLastStatus() {
+        return lastStatus;
+    }
+
+    public String getLastMessage() {
+        return lastMessage;
+    }
 
     /**
      * Constructs the EtherscanAbiProvider with necessary configurations.
@@ -45,14 +61,24 @@ public class EtherscanAbiProvider implements IAbiProvider {
 
     @Override
     public String getAbi(String contractAddress) {
+        // The Etherscan v2 path requires a key; if it is blank, report it without
+        // spending a call against the (shared, 5/sec) free-tier budget.
+        if (apiKey == null || apiKey.isBlank()) {
+            lastStatus = AbiLookupStatus.MISSING_API_KEY;
+            lastMessage = "Etherscan API key not set for chain " + chainId;
+            logging.logToOutput("Skipping Etherscan lookup for " + contractAddress
+                    + ": no API key configured for chain " + chainId + ".");
+            return null;
+        }
         try {
             String abi = getAbiFromV2(contractAddress);
             if (abi != null) {
                 return abi;
             }
-
             return getAbiFromLegacyExplorer(contractAddress);
         } catch (Exception e) {
+            lastStatus = AbiLookupStatus.ERROR;
+            lastMessage = "Explorer lookup error: " + e.getMessage();
             logging.logToError("Exception while fetching ABI from explorer for contract: " + contractAddress + ". Error: " + e.getMessage());
             return null;
         }
@@ -60,57 +86,86 @@ public class EtherscanAbiProvider implements IAbiProvider {
 
     private String getAbiFromV2(String contractAddress) {
         if (!isV2SupportedChain(chainId)) {
-            logging.logToOutput("Etherscan v2 does not support chain ID " + chainId + ". Falling back to configured explorer host.");
+            lastStatus = AbiLookupStatus.UNSUPPORTED_CHAIN;
+            lastMessage = "Etherscan v2 does not support chain ID " + chainId;
+            logging.logToOutput(lastMessage + ". Falling back to configured explorer host.");
             return null;
         }
 
         String url = String.format(
                 "%s?chainid=%d&module=contract&action=getabi&address=%s&apikey=%s",
-                ETHERSCAN_V2_ABI_PATH,
-                chainId,
-                contractAddress,
-                apiKey
-        );
-
+                ETHERSCAN_V2_ABI_PATH, chainId, contractAddress, apiKey);
         HttpService service = HttpService.httpService("https://" + ETHERSCAN_V2_HOST);
-        JSONObject jsonResponse = executeGet(service, url);
-        if (jsonResponse == null) {
-            return null;
-        }
 
-        String status = jsonResponse.optString("status", "0");
-        if ("1".equals(status)) {
-            logging.logToOutput("ABI fetched from Etherscan v2 for contract: " + contractAddress + " (chainId " + chainId + ")");
-            return jsonResponse.getString("result");
-        }
+        Classification c = classifyWithRetry(service, url);
+        lastStatus = c.status();
+        lastMessage = c.message();
 
-        String resultMessage = jsonResponse.optString("result", "");
-        if (resultMessage.contains("unsupported chainid")) {
-            synchronized (chainIdSupportCache) {
-                chainIdSupportCache.put(chainId, false);
+        switch (c.status()) {
+            case FOUND:
+                logging.logToOutput("ABI fetched from Etherscan v2 for contract: " + contractAddress + " (chainId " + chainId + ")");
+                return c.abi();
+            case UNSUPPORTED_CHAIN:
+                synchronized (chainIdSupportCache) {
+                    chainIdSupportCache.put(chainId, false);
+                }
+                logging.logToOutput("Etherscan v2 reported unsupported chain ID " + chainId + ". Falling back to configured explorer host.");
+                return null;
+            case RATE_LIMITED:
+                logging.logToError("Etherscan v2 rate limited for contract " + contractAddress + " (chainId " + chainId + ") after retries.");
+                return null;
+            default:
+                logging.logToOutput("ABI not resolved on Etherscan v2 for contract: " + contractAddress
+                        + " (chainId " + chainId + "): " + c.message());
+                return null;
+        }
+    }
+
+    /** Sends the GET through the rate limiter, retrying a couple of times if rate limited. */
+    private Classification classifyWithRetry(HttpService service, String pathAndQuery) {
+        Classification last = null;
+        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            try {
+                EtherscanRateLimiter.getInstance().acquire();
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return new Classification(AbiLookupStatus.ERROR, null, "Interrupted while waiting for rate limiter");
             }
-            logging.logToOutput("Etherscan v2 reported unsupported chain ID " + chainId + ". Falling back to configured explorer host.");
-            return null;
-        }
 
-        logging.logToOutput("ABI not found on Etherscan v2 for contract: " + contractAddress + " (chainId " + chainId + ")");
-        return null;
+            HttpRequest request = HttpRequest.httpRequest(
+                    service, "GET " + pathAndQuery + " HTTP/1.1\r\nHost: " + service.host() + "\r\n\r\n");
+            HttpResponse response = api.http().sendRequest(request).response();
+            last = EtherscanResponseClassifier.classify(response.statusCode(), response.bodyToString());
+
+            if (last.status() != AbiLookupStatus.RATE_LIMITED) {
+                return last;
+            }
+            if (attempt < MAX_RETRIES) {
+                try {
+                    Thread.sleep(RETRY_WAIT_MILLIS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return last;
+                }
+            }
+        }
+        return last;
     }
 
     private String getAbiFromLegacyExplorer(String contractAddress) {
         String url = String.format("/api?module=contract&action=getabi&address=%s&apikey=%s", contractAddress, apiKey);
         HttpService service = HttpService.httpService("https://" + blockExplorer);
-        JSONObject jsonResponse = executeGet(service, url);
-        if (jsonResponse == null) {
-            return null;
-        }
 
-        if ("1".equals(jsonResponse.optString("status", "0"))) {
+        Classification c = classifyWithRetry(service, url);
+        lastStatus = c.status();
+        lastMessage = c.message();
+
+        if (c.status() == AbiLookupStatus.FOUND) {
             logging.logToOutput("ABI fetched from legacy explorer endpoint for contract: " + contractAddress + " via " + blockExplorer);
-            return jsonResponse.getString("result");
+            return c.abi();
         }
-
-        logging.logToOutput("ABI not found on legacy explorer for contract: " + contractAddress + " via " + blockExplorer);
+        logging.logToOutput("ABI not resolved on legacy explorer for contract: " + contractAddress
+                + " via " + blockExplorer + ": " + c.message());
         return null;
     }
 
