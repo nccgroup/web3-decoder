@@ -38,6 +38,18 @@ public class Web3RequestContextDecoder {
     private static final String STATUS_SKIPPED = "skipped";
     private static final String STATUS_ERROR = "error";
 
+    // Actionable reasons surfaced when the decoder can't be initialized, kept here
+    // so the distinct causes don't collapse into one opaque message.
+    static final String REASON_CHAIN_ID_UNRESOLVED =
+            "Could not determine the chain ID for this endpoint. The eth_chainId probe failed or returned an "
+                    + "unexpected result — verify the URL is a reachable JSON-RPC endpoint. See the Web3 "
+                    + "Decoder error log for details.";
+
+    static String chainNotConfiguredReason(int chainId) {
+        return "Chain ID " + chainId + " is not in your configured chains. Add it under the \"Web3\" tab → "
+                + "\"Chains Management\" to enable ABI-based decoding.";
+    }
+
     // URL -> chainId, shared across editor instances to avoid redundant lookups.
     private static final Map<String, Integer> chainIdCache = new ConcurrentHashMap<>();
 
@@ -163,15 +175,23 @@ public class Web3RequestContextDecoder {
         boolean hasEthCallWithInputs = items.stream().anyMatch(item -> item.isEthCall() && item.hasDecodeInputs());
         int chainId = hasEthCallWithInputs ? chainId(requestResponse) : -1;
         Web3DataDecoder decoder = null;
+        // When the decoder can't be built, this carries the specific, actionable
+        // reason shown on each eth_call's error row (set in the branches below).
+        String decoderUnavailableReason = null;
 
-        if (hasEthCallWithInputs && chainId != -1) {
-            ChainInfo chainInfo = config.getChain(chainId);
-            if (chainInfo == null) {
-                logging.logToError("No chain configuration found for chainId " + chainId);
+        if (hasEthCallWithInputs) {
+            if (chainId == -1) {
+                decoderUnavailableReason = REASON_CHAIN_ID_UNRESOLVED;
             } else {
-                AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(), config.resolveExplorerAPIKey(chainInfo));
-                ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
-                decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging, new FourByteSignatureProvider(api));
+                ChainInfo chainInfo = config.getChain(chainId);
+                if (chainInfo == null) {
+                    logging.logToError("No chain configuration found for chainId " + chainId);
+                    decoderUnavailableReason = chainNotConfiguredReason(chainId);
+                } else {
+                    AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(), config.resolveExplorerAPIKey(chainInfo));
+                    ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
+                    decoder = new Web3DataDecoder(proxyDetector, abiProvider, logging, new FourByteSignatureProvider(api));
+                }
             }
         }
 
@@ -206,7 +226,9 @@ public class Web3RequestContextDecoder {
 
             if (decoder == null) {
                 row.put("status", STATUS_ERROR);
-                row.put("reason", "Failed to initialize decoder context (chain/ABI provider).");
+                row.put("reason", decoderUnavailableReason != null
+                        ? decoderUnavailableReason
+                        : "Failed to initialize decoder context (chain/ABI provider).");
                 output.add(row);
                 continue;
             }
