@@ -12,12 +12,22 @@ public class AbiProvider implements IAbiProvider {
 
     private final IAbiProvider cachedAbiProvider;
     private final IAbiProvider builtinAbiProvider;
-    private final IAbiProvider etherscanAbiProvider;
+    private final EtherscanAbiProvider etherscanAbiProvider;
     private final CachedAbis cachedAbis;
     private final int chainId;
     private final Logging logging;
     private final String blockExplorer;
     private String lastAbiSource;
+    private AbiLookupStatus lastLookupStatus = AbiLookupStatus.FOUND;
+    private String lastLookupMessage = "";
+
+    public AbiLookupStatus getLastLookupStatus() {
+        return lastLookupStatus;
+    }
+
+    public String getLastLookupMessage() {
+        return lastLookupMessage;
+    }
 
     public AbiProvider(MontoyaApi api, int chainId, String blockExplorer, String apiKey) {
         this.cachedAbis = new CachedAbis(api);
@@ -32,15 +42,15 @@ public class AbiProvider implements IAbiProvider {
     @Override
     public String getAbi(String contractAddress) throws Exception {
         lastAbiSource = null;
-        // First, try to get the ABI from the cache
+        lastLookupStatus = AbiLookupStatus.FOUND;
+        lastLookupMessage = "";
+
         String cachedAbi = cachedAbiProvider.getAbi(contractAddress);
         if (cachedAbi != null) {
             lastAbiSource = "cache";
-            //logging.logToOutput("ABI retrieved from cache for contract: " + contractAddress);
             return cachedAbi;
         }
 
-        // Next, try bundled ABIs (e.g. Multicall3 at its canonical cross-chain address)
         String builtinAbi = builtinAbiProvider.getAbi(contractAddress);
         if (builtinAbi != null) {
             lastAbiSource = "builtin";
@@ -48,22 +58,39 @@ public class AbiProvider implements IAbiProvider {
         }
 
         if (blockExplorer.isEmpty()) {
-            logging.logToOutput("No explorer configured for chain ID " + chainId + ". Explorer ABI fetch skipped.");
+            lastLookupStatus = AbiLookupStatus.NO_EXPLORER;
+            lastLookupMessage = "No block explorer configured for chain " + chainId;
+            logging.logToOutput(lastLookupMessage + ". Explorer ABI fetch skipped.");
             return null;
         }
 
-        // If not cached, fetch ABI from Etherscan
         String etherscanAbi = etherscanAbiProvider.getAbi(contractAddress);
-        if (etherscanAbi != null) {;
-            // Save ABI to cache for future use
+        lastLookupStatus = etherscanAbiProvider.getLastStatus();
+        lastLookupMessage = humanMessage(etherscanAbiProvider.getLastStatus(), etherscanAbiProvider.getLastMessage());
+        if (etherscanAbi != null) {
             cachedAbis.saveAbi(chainId, contractAddress, etherscanAbi);
             lastAbiSource = "etherscan";
+            lastLookupStatus = AbiLookupStatus.FOUND;
             logging.logToOutput("ABI fetched from Etherscan and cached for contract: " + contractAddress);
             return etherscanAbi;
-        } else {
-            logging.logToOutput("ABI not found for contract: " + contractAddress);
-            return null;
         }
+        logging.logToOutput("ABI not found for contract: " + contractAddress + " (" + lastLookupMessage + ")");
+        return null;
+    }
+
+    /** Turns a raw explorer status/message into an analyst-facing sentence. */
+    private String humanMessage(AbiLookupStatus status, String raw) {
+        return switch (status) {
+            case MISSING_API_KEY -> "Etherscan API key not set for chain " + chainId
+                    + " — add it under the \"Web3\" tab → Chains.";
+            case RATE_LIMITED -> "Rate limited by Etherscan for chain " + chainId + "; try again shortly.";
+            case NOT_VERIFIED -> "Contract source is not verified on the explorer for chain " + chainId + ".";
+            case UNSUPPORTED_CHAIN -> "The explorer does not support chain " + chainId + ".";
+            case NO_EXPLORER -> "No block explorer configured for chain " + chainId + ".";
+            case HTTP_ERROR -> "Explorer returned an HTTP error for chain " + chainId + " (" + raw + ").";
+            case FOUND -> "";
+            default -> (raw == null || raw.isBlank()) ? "ABI lookup failed for chain " + chainId + "." : raw;
+        };
     }
 
     public String getLastAbiSource() {
