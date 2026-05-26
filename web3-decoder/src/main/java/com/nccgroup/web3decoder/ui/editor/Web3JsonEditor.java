@@ -105,8 +105,8 @@ public final class Web3JsonEditor {
         scrollPane.setRowHeaderView(gutter);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
 
-        panel.add(searchBar, BorderLayout.NORTH);
         panel.add(scrollPane, BorderLayout.CENTER);
+        panel.add(searchBar, BorderLayout.SOUTH);
 
         restyleTimer = new Timer(RESTYLE_DEBOUNCE_MS, e -> restyle());
         restyleTimer.setRepeats(false);
