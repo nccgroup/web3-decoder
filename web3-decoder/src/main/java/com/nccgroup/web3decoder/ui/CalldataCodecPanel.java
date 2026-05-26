@@ -1,11 +1,10 @@
 package com.nccgroup.web3decoder.ui;
 
 import burp.api.montoya.MontoyaApi;
-import burp.api.montoya.core.ByteArray;
-import burp.api.montoya.ui.editor.RawEditor;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
 import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
@@ -18,7 +17,6 @@ import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
 import javax.swing.*;
 import java.awt.*;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,8 +36,8 @@ public class CalldataCodecPanel extends JPanel {
     private final JTextField chainIdField;
     private final JTextField contractAddressField;
     private final JTextField rpcUrlField;
-    private final RawEditor calldataEditor;
-    private final RawEditor decodedEditor;
+    private final Web3JsonEditor calldataEditor;
+    private final Web3JsonEditor decodedEditor;
     private final JButton decodeButton;
     private final JButton reencodeButton;
 
@@ -57,8 +55,8 @@ public class CalldataCodecPanel extends JPanel {
         this.chainIdField = new JTextField();
         this.contractAddressField = new JTextField();
         this.rpcUrlField = new JTextField();
-        this.calldataEditor = api.userInterface().createRawEditor();
-        this.decodedEditor = api.userInterface().createRawEditor();
+        this.calldataEditor = new Web3JsonEditor(true, api.logging());
+        this.decodedEditor = new Web3JsonEditor(true, api.logging());
         this.decodeButton = new JButton("Decode");
         this.reencodeButton = new JButton("Re-encode");
 
@@ -136,12 +134,9 @@ public class CalldataCodecPanel extends JPanel {
 
         add(topControls, BorderLayout.NORTH);
 
-        calldataEditor.setEditable(true);
-        decodedEditor.setEditable(true);
-
         JPanel editorsPanel = new JPanel(new GridLayout(1, 2, 8, 0));
-        editorsPanel.add(createEditorWithLabel("Encoded Calldata", calldataEditor.uiComponent()));
-        editorsPanel.add(createEditorWithLabel("Decoded JSON", decodedEditor.uiComponent()));
+        editorsPanel.add(createEditorWithLabel("Encoded Calldata", calldataEditor.getComponent()));
+        editorsPanel.add(createEditorWithLabel("Decoded JSON", decodedEditor.getComponent()));
         add(editorsPanel, BorderLayout.CENTER);
     }
 
@@ -161,7 +156,7 @@ public class CalldataCodecPanel extends JPanel {
             validateCalldata(calldata);
             DecodeResult decodeResult = decodeLikeRequestEditor(input, calldata);
             lastDecodedAbiJson = decodeResult.abiJsonUsed;
-            decodedEditor.setContents(ByteArray.byteArray(prettyJson(decodeResult.output).getBytes(StandardCharsets.UTF_8)));
+            decodedEditor.setText(prettyJson(decodeResult.output));
         } catch (Exception e) {
             api.logging().logToError("Calldata decode failed: " + e.getMessage());
             JOptionPane.showMessageDialog(this, "Decode failed: " + e.getMessage(), "Decode Error", JOptionPane.ERROR_MESSAGE);
@@ -202,7 +197,7 @@ public class CalldataCodecPanel extends JPanel {
             }
 
             String reencoded = ABIInputDecoder.encodeInput(abiJson, functionSignature, args);
-            calldataEditor.setContents(ByteArray.byteArray(reencoded.getBytes(StandardCharsets.UTF_8)));
+            calldataEditor.setText(reencoded);
         } catch (Exception e) {
             api.logging().logToError("Calldata re-encode failed: " + e.getMessage());
             JOptionPane.showMessageDialog(this, "Re-encode failed: " + e.getMessage(), "Re-encode Error", JOptionPane.ERROR_MESSAGE);
@@ -409,8 +404,8 @@ public class CalldataCodecPanel extends JPanel {
         }
     }
 
-    private String readEditorContents(RawEditor editor) {
-        return new String(editor.getContents().getBytes(), StandardCharsets.UTF_8);
+    private String readEditorContents(Web3JsonEditor editor) {
+        return editor.getText();
     }
 
     private String prettyJson(Object data) throws Exception {
