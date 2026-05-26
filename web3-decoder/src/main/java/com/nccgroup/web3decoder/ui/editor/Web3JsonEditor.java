@@ -75,9 +75,12 @@ public final class Web3JsonEditor {
         @Override
         public void updateUI() {
             super.updateUI();
-            // Fired on Look-and-Feel (theme) change; guard against the super-ctor call
-            // before our fields are initialized.
-            if (textPane != null) {
+            // updateUI() fires from JPanel's own constructor, which runs *before* the
+            // `panel` field is assigned. applyTheme() dereferences `panel` (and other
+            // fields), so skip it until `panel` is set; the constructor body and field
+            // initializers handle the initial theming. After construction, this runs on
+            // genuine Look-and-Feel (light/dark) changes.
+            if (panel != null) {
                 applyTheme();
             }
         }
