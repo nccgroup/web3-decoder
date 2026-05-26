@@ -5,8 +5,6 @@ import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.Selection;
-import burp.api.montoya.ui.editor.EditorOptions;
-import burp.api.montoya.ui.editor.RawEditor;
 import burp.api.montoya.ui.editor.extension.EditorCreationContext;
 import burp.api.montoya.ui.editor.extension.ExtensionProvidedHttpResponseEditor;
 import burp.api.montoya.logging.Logging;
@@ -27,8 +25,7 @@ import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
-
-import static burp.api.montoya.core.ByteArray.byteArray;
+import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
 
 public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     private static final String STATUS_DECODED = "decoded";
@@ -37,7 +34,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
 
     private static final DefaultPrettyPrinter PRETTY_PRINTER = buildPrettyPrinter();
 
-    private final RawEditor responseEditor;
+    private final Web3JsonEditor responseEditor;
     private final Logging logging;
     private final ObjectMapper objectMapper;
     private final Web3RequestContextDecoder contextDecoder;
@@ -55,7 +52,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
         this.logging = api.logging();
         this.objectMapper = new ObjectMapper();
         this.contextDecoder = new Web3RequestContextDecoder(api, config, logging);
-        this.responseEditor = api.userInterface().createRawEditor(EditorOptions.READ_ONLY);
+        this.responseEditor = new Web3JsonEditor(false, api.logging());
     }
 
     @Override
@@ -68,13 +65,13 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
         this.requestResponse = requestResponse;
 
         if (requestResponse == null || requestResponse.request() == null || requestResponse.response() == null) {
-            responseEditor.setContents(byteArray("No request/response context available for decoding.".getBytes()));
+            responseEditor.setText("No request/response context available for decoding.");
             return;
         }
 
         String requestKey = generateRequestKey(requestResponse.request());
         if (requestKey == null) {
-            responseEditor.setContents(byteArray("Unable to build request context key.".getBytes()));
+            responseEditor.setText("Unable to build request context key.");
             return;
         }
 
@@ -130,15 +127,15 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
                 try {
                     Object decoded = get();
                     if (decoded == null) {
-                        responseEditor.setContents(byteArray("No result to decode.".getBytes()));
+                        responseEditor.setText("No result to decode.");
                         return;
                     }
 
                     String jsonOutput = objectMapper.writer(PRETTY_PRINTER).writeValueAsString(decoded);
-                    responseEditor.setContents(byteArray(jsonOutput.getBytes()));
+                    responseEditor.setText(jsonOutput);
                 } catch (Exception e) {
                     logging.logToError("Error decoding response: " + e.getMessage());
-                    responseEditor.setContents(byteArray("Error decoding response".getBytes()));
+                    responseEditor.setText("Error decoding response");
                 }
             }
         }.execute();
@@ -388,12 +385,17 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
 
     @Override
     public Component uiComponent() {
-        return responseEditor.uiComponent();
+        return responseEditor.getComponent();
     }
 
     @Override
     public Selection selectedData() {
-        return responseEditor.selection().orElse(null);
+        String selected = responseEditor.getSelectedText();
+        if (selected == null || selected.isEmpty()) {
+            return null;
+        }
+        return Selection.selection(burp.api.montoya.core.ByteArray.byteArray(
+                selected.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     private String generateRequestKey(HttpRequest request) {
