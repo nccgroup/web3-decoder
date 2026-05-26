@@ -4,8 +4,6 @@ import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.Selection;
-import burp.api.montoya.ui.editor.EditorOptions;
-import burp.api.montoya.ui.editor.RawEditor;
 import burp.api.montoya.ui.editor.extension.EditorCreationContext;
 import burp.api.montoya.ui.editor.extension.EditorMode;
 import burp.api.montoya.ui.editor.extension.ExtensionProvidedHttpRequestEditor;
@@ -25,13 +23,12 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
-
-import static burp.api.montoya.core.ByteArray.byteArray;
+import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
 
 public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
     private static final String STATUS_DECODED = "decoded";
 
-    private final RawEditor requestEditor;
+    private final Web3JsonEditor requestEditor;
     private HttpRequestResponse requestResponse;
     private final Logging logging;
     private final Web3RequestContextDecoder contextDecoder;
@@ -44,11 +41,8 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         this.objectMapper = new ObjectMapper();
         this.contextDecoder = new Web3RequestContextDecoder(api, config, logging);
 
-        if (creationContext.editorMode() == EditorMode.READ_ONLY) {
-            requestEditor = api.userInterface().createRawEditor(EditorOptions.READ_ONLY);
-        } else {
-            requestEditor = api.userInterface().createRawEditor();
-        }
+        boolean editable = creationContext.editorMode() != EditorMode.READ_ONLY;
+        this.requestEditor = new Web3JsonEditor(editable, api.logging());
     }
 
     @Override
@@ -62,7 +56,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         }
 
         try {
-            String editedContent = new String(requestEditor.getContents().getBytes()).trim();
+            String editedContent = requestEditor.getText().trim();
             JsonNode editedRoot = objectMapper.readTree(editedContent);
             JsonNode originalRoot = objectMapper.readTree(requestResponse.request().bodyToString());
 
@@ -88,7 +82,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         this.requestResponse = requestResponse;
 
         if (requestResponse == null || requestResponse.request() == null) {
-            requestEditor.setContents(byteArray("No request context available.".getBytes()));
+            requestEditor.setText("No request context available.");
             return;
         }
 
@@ -96,19 +90,19 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         try {
             requestRoot = objectMapper.readTree(requestResponse.request().bodyToString());
         } catch (Exception e) {
-            requestEditor.setContents(byteArray("Invalid JSON-RPC request.".getBytes()));
+            requestEditor.setText("Invalid JSON-RPC request.");
             return;
         }
 
         boolean hasRpcItems = !Web3RequestContextDecoder.collectRpcItems(requestRoot).isEmpty();
         if (!hasRpcItems) {
-            requestEditor.setContents(byteArray("No JSON-RPC calls found.".getBytes()));
+            requestEditor.setText("No JSON-RPC calls found.");
             return;
         }
 
         String requestKey = generateRequestKey(requestResponse.request());
         if (requestKey == null) {
-            requestEditor.setContents(byteArray("Unable to build request context key.".getBytes()));
+            requestEditor.setText("Unable to build request context key.");
             return;
         }
 
@@ -219,7 +213,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                 try {
                     List<Map<String, Object>> outputRows = get();
                     if (outputRows.isEmpty()) {
-                        requestEditor.setContents(byteArray("No decodable eth_call entries found.".getBytes()));
+                        requestEditor.setText("No decodable eth_call entries found.");
                         return;
                     }
 
@@ -253,20 +247,20 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
                             abiJson = context != null ? context.abiJson() : null;
 
                             String jsonOutput = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(orderedOutput);
-                            requestEditor.setContents(byteArray(jsonOutput.getBytes()));
+                            requestEditor.setText(jsonOutput);
                             return;
                         }
 
                         String reason = single.get("reason") != null ? single.get("reason").toString() : "No decoded output.";
-                        requestEditor.setContents(byteArray(reason.getBytes()));
+                        requestEditor.setText(reason);
                         return;
                     }
 
                     String jsonOutput = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(outputRows);
-                    requestEditor.setContents(byteArray(jsonOutput.getBytes()));
+                    requestEditor.setText(jsonOutput);
                 } catch (Exception e) {
                     logging.logToError("Error decoding input data: " + e.getMessage());
-                    requestEditor.setContents(byteArray("Error decoding input data.".getBytes()));
+                    requestEditor.setText("Error decoding input data.");
                 }
             }
         }.execute();
@@ -348,12 +342,16 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
 
     @Override
     public Component uiComponent() {
-        return requestEditor.uiComponent();
+        return requestEditor.getComponent();
     }
 
     @Override
     public Selection selectedData() {
-        return requestEditor.selection().orElse(null);
+        String selected = requestEditor.getSelectedText();
+        if (selected == null || selected.isEmpty()) {
+            return null;
+        }
+        return Selection.selection(burp.api.montoya.core.ByteArray.byteArray(selected.getBytes()));
     }
 
     @Override
