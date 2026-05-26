@@ -182,23 +182,31 @@ public final class Web3JsonEditor {
     }
 
     private void restyle() {
-        String text = textPane.getText();
-        StyledDocument doc = textPane.getStyledDocument();
+        // Styling runs on the EDT; an unexpected failure here would otherwise vanish into
+        // the EDT's default handler, so log it to Burp's extension error log.
+        try {
+            String text = textPane.getText();
+            StyledDocument doc = textPane.getStyledDocument();
 
-        SimpleAttributeSet def = new SimpleAttributeSet();
-        StyleConstants.setForeground(def, theme.foreground);
-        StyleConstants.setBold(def, false);
-        doc.setCharacterAttributes(0, doc.getLength(), def, true);
+            SimpleAttributeSet def = new SimpleAttributeSet();
+            StyleConstants.setForeground(def, theme.foreground);
+            StyleConstants.setBold(def, false);
+            doc.setCharacterAttributes(0, doc.getLength(), def, true);
 
-        List<StyleSpan> spans = scanner.scan(text);
-        int len = doc.getLength();
-        for (StyleSpan s : spans) {
-            if (s.start < 0 || s.start >= len) continue;
-            int spanLen = Math.min(s.end, len) - s.start;
-            if (spanLen <= 0) continue;
-            doc.setCharacterAttributes(s.start, spanLen, attrFor(s.kind), false);
+            List<StyleSpan> spans = scanner.scan(text);
+            int len = doc.getLength();
+            for (StyleSpan s : spans) {
+                if (s.start < 0 || s.start >= len) continue;
+                int spanLen = Math.min(s.end, len) - s.start;
+                if (spanLen <= 0) continue;
+                doc.setCharacterAttributes(s.start, spanLen, attrFor(s.kind), false);
+            }
+            updateErrorIndicator(text);
+        } catch (RuntimeException e) {
+            if (logging != null) {
+                logging.logToError("Web3JsonEditor restyle failed: " + e);
+            }
         }
-        updateErrorIndicator(text);
     }
 
     private SimpleAttributeSet attrFor(StyleKind kind) {
