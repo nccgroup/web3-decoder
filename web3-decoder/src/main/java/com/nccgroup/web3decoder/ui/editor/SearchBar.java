@@ -50,7 +50,8 @@ final class SearchBar extends JPanel {
         super(new FlowLayout(FlowLayout.LEFT, 4, 2));
         this.textPane = textPane;
         this.theme = theme;
-        setVisible(false);
+        // The bar is always visible (like Burp's native editor search), so there is
+        // nothing to discover; Ctrl/Cmd-F just moves focus into the query field.
         build();
     }
 
@@ -86,49 +87,44 @@ final class SearchBar extends JPanel {
                     navigate(e.isShiftDown() ? -1 : 1);
                     e.consume();
                 } else if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
-                    close();
-                    textPane.requestFocusInWindow();
+                    clearAndReturnFocus();
                     e.consume();
                 }
             }
         });
 
-        // Esc also closes when the bar (not the field) has focus.
+        // Esc clears the query (dropping highlights) and returns focus to the editor;
+        // the bar itself stays visible.
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "web3-close-search");
-        getActionMap().put("web3-close-search", new AbstractAction() {
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "web3-clear-search");
+        getActionMap().put("web3-clear-search", new AbstractAction() {
             public void actionPerformed(ActionEvent e) {
-                close();
-                textPane.requestFocusInWindow();
+                clearAndReturnFocus();
             }
         });
     }
 
-    /** Open the bar, focus the field, and (re)highlight any current query. */
+    /** Move focus into the query field (e.g. on Ctrl/Cmd-F) and re-highlight the query. */
     void open() {
-        setVisible(true);
-        revalidate();
         queryField.requestFocusInWindow();
         queryField.selectAll();
         recompute();
     }
 
-    void close() {
-        setVisible(false);
-        clearTags();
-        matches = new ArrayList<>();
-        current = -1;
-        revalidate();
+    /** Esc: clear the query (drops highlights) and hand focus back to the editor. */
+    private void clearAndReturnFocus() {
+        queryField.setText(""); // triggers recompute() via the document listener
+        textPane.requestFocusInWindow();
     }
 
     /** Re-run the current query (e.g. after the document text changed). */
     void refresh() {
-        if (isVisible()) recompute();
+        recompute();
     }
 
     void setTheme(EditorTheme theme) {
         this.theme = theme;
-        if (isVisible()) repaintHighlights();
+        repaintHighlights();
     }
 
     private void recompute() {
