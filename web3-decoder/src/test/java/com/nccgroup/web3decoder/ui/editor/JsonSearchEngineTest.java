@@ -35,6 +35,19 @@ class JsonSearchEngineTest {
         List<Range> r = engine.find(text, "0x[0-9a-f]{40}", false, true);
         assertEquals(1, r.size());
         assertEquals(text.indexOf("0x1f"), r.get(0).start);
+        assertEquals(text.indexOf("0x1f") + 42, r.get(0).end);
+    }
+
+    @Test
+    void caseSensitiveRegexMatchesOnlyExactCase() {
+        List<Range> r = engine.find("Foo foo", "Foo", true, true);
+        assertEquals(List.of(new Range(0, 3)), r);
+    }
+
+    @Test
+    void regexFindsMultipleMatches() {
+        List<Range> r = engine.find("0xAB 0xCD", "0x[0-9a-fA-F]+", false, true);
+        assertEquals(List.of(new Range(0, 4), new Range(5, 9)), r);
     }
 
     @Test

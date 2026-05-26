@@ -1,11 +1,16 @@
 package com.nccgroup.web3decoder.ui.editor;
 
+import java.util.Objects;
+
 /** A half-open [start, end) match range. */
 public final class Range {
     public final int start;
     public final int end; // exclusive
 
     public Range(int start, int end) {
+        if (end < start) {
+            throw new IllegalArgumentException("end < start: " + start + ", " + end);
+        }
         this.start = start;
         this.end = end;
     }
@@ -20,7 +25,7 @@ public final class Range {
 
     @Override
     public int hashCode() {
-        return 31 * start + end;
+        return Objects.hash(start, end);
     }
 
     @Override
