@@ -48,10 +48,22 @@ fonts/sizes and light/dark theme.
 
 Hand-roll the editor on **core Swing (`JTextPane` + `StyledDocument`)** rather than adopt a
 syntax-highlighting library (RSyntaxTextArea was considered — see Rejected alternatives).
-Styling uses **a single text-based pass** (approach A): run Jackson's streaming
-`JsonParser` over the editor text, emit a styled span per token from the token type plus a
-stack of enclosing field names for semantic context. One code path serves both initial
-render and live edits.
+Styling uses **a single text-based pass** (approach A): a small purpose-built JSON
+tokenizer scans the editor text once, emitting a styled span per token from the token kind
+plus a stack of enclosing field names for semantic context. One code path serves both
+initial render and live edits.
+
+The tokenizer is hand-written (rather than driven by Jackson's streaming `JsonParser`)
+because highlighting needs three things a streaming parser fights us on: (1) exact
+character offsets for every token including `,`/`:` punctuation, which Jackson does not emit
+as tokens and whose string-token offsets are fiddly with escapes; (2) **resilience** —
+during editing the JSON is frequently incomplete, and a streaming parser aborts at the
+first error, dropping all styling past that point, whereas the tokenizer keeps going; and
+(3) the field-context stack the semantic rules need. The authoritative
+**JSON-validity** check (for the live error indicator) is a separate concern and *does* use
+Jackson — a `JsonValidator` runs `ObjectMapper.readTree(text)` and reports the parse error
+offset. So the two concerns are cleanly split: resilient tokenizer for color, Jackson for
+validity.
 
 The decisive factor is **semantic** highlighting. Because we own the JSON we render and the
 meaning of a value depends on its enclosing key, a context-tracking pass over our own data
@@ -99,26 +111,46 @@ that sets `modified` on user edits only.
 
 ### New: `ui/editor/JsonStyleScanner` (pure — no Swing)
 
-`scan(String text) → ScanResult` where `ScanResult` carries `List<StyleSpan>` and an
-optional `ParseError(offset, message)`. A `StyleSpan` is `(start, end, StyleKind)`.
-
-Runs Jackson `JsonParser` over the text, using `getTokenLocation()` / `getCurrentLocation()`
-for offsets and a stack of enclosing field names for context. Style kinds and rules:
+`scan(String text) → List<StyleSpan>` where a `StyleSpan` is `(start, end, StyleKind)` over
+document offsets. A hand-written single-pass tokenizer scans char by char, maintaining a
+stack of container frames; each object frame tracks whether the next string is a key or a
+value and the most-recent key name (the enclosing field for value-level semantic rules).
+Style kinds and rules:
 
 | StyleKind | Rule |
 |-----------|------|
-| `KEY` | field-name tokens |
-| `STRING` / `NUMBER` / `BOOL_NULL` | by token type |
-| `PUNCTUATION` | `{} [] , :` |
+| `KEY` | a string in object key position |
+| `STRING` / `NUMBER` / `BOOL_NULL` | scalar values by token kind |
+| `PUNCTUATION` | `{` `}` `[` `]` `,` `:` |
 | `FUNCTION` | string value whose enclosing key is `function` |
+| `ERROR` | string value of key `reason`; or of key `status` when it is `error`/`skipped` |
 | `ADDRESS` | value matching `^0x[0-9a-fA-F]{40}$` |
-| `HEX` | value matching `^0x[0-9a-fA-F]+$` longer than an address |
-| `ERROR` | value of key `status` when it is `error`/`skipped`; any `reason` value |
+| `HEX` | other value matching `^0x[0-9a-fA-F]+$` |
+| `PLAIN` | fallback / non-JSON |
 
-On a Jackson parse exception, the carried `JsonLocation` offset becomes the `ParseError`;
-the scanner returns whatever spans it produced before the failure. For input that is not
-JSON (the hex calldata editor), `scan` returns a single plain span covering the whole text
-and no error.
+Value-string rule precedence: `function` → `reason`/`status` → `ADDRESS` → `HEX` → `STRING`.
+Semantic rules using the enclosing key apply only to direct object members; array elements
+have no enclosing key, so only the value-based `ADDRESS`/`HEX` rules reach them. The
+tokenizer is **resilient**: an unterminated string runs to end-of-text, a stray closing
+brace with an empty stack is ignored, and unknown characters are skipped — it never throws.
+If the first non-whitespace character is not `{` or `[` (the hex calldata editor, or a plain
+status message like `No result to decode.`), `scan` returns a single `PLAIN` span over the
+whole text.
+
+### New: `ui/editor/JsonValidator` (pure — no Swing)
+
+`validate(String text) → Optional<ParseError>` where `ParseError` is `(offset, message)`.
+Runs a shared `ObjectMapper.readTree(text)`; on success returns empty, on
+`JsonProcessingException` returns the location's char offset (guarded for `-1`) and message.
+Drives the live red-underline indicator. Skips validation (returns empty) for non-JSON
+content, mirroring the scanner's `{`/`[` gate.
+
+### New: `ui/editor/BracketMatcher` (pure — no Swing)
+
+`match(String text, int caretOffset) → int` returns the offset of the bracket matching the
+one immediately before or after the caret, or `-1` if the caret is not beside a bracket or
+the bracket is unbalanced. Brackets inside strings are ignored. Keeps the bracket-match
+highlight logic testable apart from Swing.
 
 ### New: `ui/editor/JsonSearchEngine` (pure — no Swing)
 
@@ -174,9 +206,13 @@ mismatched or unmatched bracket gets no highlight. Tints come from `EditorTheme`
 
 ```
 setText(json)  ──or──  user edit (debounced ~200ms)
-  → JsonStyleScanner.scan(text)  → { spans[], parseError? }
+  → JsonStyleScanner.scan(text)  → spans[]
   → apply StyleKind→attributes to StyledDocument (syntax layer)
-  → if parseError: red underline + tooltip at offset (last-good spans kept)
+  → JsonValidator.validate(text)  → ParseError?
+  → if ParseError: red underline + tooltip at offset (syntax spans unaffected)
+
+caret moved
+  → tint current line; BracketMatcher.match(text, caret) → tint both brackets (or none)
 
 Ctrl/Cmd-F → SearchBar
   → JsonSearchEngine.find(text, query, caseSensitive, regex) → ranges[]
@@ -207,14 +243,19 @@ Pure logic carries the tests; Swing wiring is thin glue verified manually in Bur
 New tests under `web3-decoder/src/test/java/com/nccgroup/web3decoder/ui/editor/`:
 
 - **`JsonStyleScannerTest`** — for representative decoded payloads assert spans for each
-  semantic rule: `function` value → `FUNCTION`; a `0x…40hex` value → `ADDRESS`; a longer
+  semantic rule: `function` value → `FUNCTION`; a `0x…40hex` value → `ADDRESS`; another
   `0x…` value → `HEX`; `status: "error"`/`"skipped"` and `reason` → `ERROR`; ordinary
-  keys/strings/numbers/booleans → their lexical kinds. Cover nested objects/arrays and
-  arrays of objects (multicall-shaped). Assert `ParseError` offset for a truncated/invalid
-  body, and a single plain span for non-JSON hex input.
+  keys/strings/numbers/booleans → their lexical kinds; `{}[],:` → `PUNCTUATION`. Cover
+  nested objects/arrays and arrays of objects (multicall-shaped), an unterminated string
+  (resilience, no throw), and a single `PLAIN` span for non-JSON hex input.
+- **`JsonValidatorTest`** — valid JSON → empty; truncated/invalid JSON → `ParseError` with a
+  plausible offset and non-empty message; non-JSON hex → empty.
 - **`JsonSearchEngineTest`** — literal matches; case-insensitive vs `caseSensitive`; regex
   matches (e.g. an address pattern); empty query → no matches; invalid regex → no matches,
-  no throw; adjacent/overlapping handling; correct `Range` offsets.
+  no throw; correct `Range` offsets.
+- **`BracketMatcherTest`** — caret before `{`/after `}` resolves the partner; nested
+  brackets pick the correct partner; brackets inside strings ignored; unbalanced or
+  caret-not-beside-bracket → `-1`.
 
 Existing decoder/editor tests already cover the decode + re-encode round-trip the editors
 feed, and remain unchanged.
@@ -232,9 +273,10 @@ feed, and remain unchanged.
   ever appear, folding/virtualization can be a later phase.
 - Re-styling on every keystroke is wasteful; the ~200 ms debounce batches it. Styling runs
   on the EDT (no network), consistent with the project's threading model.
-- Jackson token offsets: `getTokenLocation()` marks a token's start and `getCurrentLocation()`
-  its end; string spans must include the surrounding quotes when mapping to document
-  offsets — covered by `JsonStyleScannerTest`.
-- No new dependency: Jackson and core Swing are already on the classpath; the commented-out
-  `com.fifesoft:rsyntaxtextarea` line in `build.gradle` stays commented (can be removed).
+- The hand-written tokenizer must track string spans to avoid mis-coloring `,`/`:`/brackets
+  that appear inside string literals, and to keep `ADDRESS`/`HEX` regexes off escaped
+  content — covered by `JsonStyleScannerTest`.
+- No new dependency: Jackson (`databind`) and core Swing are already on the classpath; the
+  commented-out `com.fifesoft:rsyntaxtextarea` line in `build.gradle` stays commented (this
+  plan removes it).
 ```
