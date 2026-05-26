@@ -22,6 +22,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
@@ -78,6 +79,11 @@ final class SearchBar extends JPanel {
         styleToolBarButton(settingsButton, "Search settings");
         styleToolBarButton(prevButton, "Previous match (Shift+Enter)");
         styleToolBarButton(nextButton, "Next match (Enter)");
+        // The default button font renders these glyphs tiny; scale them up (arrows bold
+        // since the thin arrow glyphs read faint at small sizes).
+        settingsButton.setFont(settingsButton.getFont().deriveFont(18f));
+        prevButton.setFont(prevButton.getFont().deriveFont(Font.BOLD, 18f));
+        nextButton.setFont(nextButton.getFont().deriveFont(Font.BOLD, 18f));
 
         settingsMenu.add(caseItem);
         settingsMenu.add(regexItem);
@@ -138,13 +144,13 @@ final class SearchBar extends JPanel {
         b.setToolTipText(tooltip);
         b.putClientProperty("JButton.buttonType", "toolBarButton"); // FlatLaf: flat/borderless
         b.setFocusable(false);
-        b.setMargin(new Insets(2, 6, 2, 6));
+        b.setMargin(new Insets(2, 8, 2, 8));
     }
 
     /** Apply theme-dependent field styling (placeholder magnifier + muted count colour). */
     private void applyFieldStyle() {
         queryField.putClientProperty("JTextField.trailingIcon",
-                new MagnifierIcon(theme.gutterForeground, 14));
+                new MagnifierIcon(theme.gutterForeground, 16));
         highlightsLabel.setForeground(theme.gutterForeground);
     }
 
