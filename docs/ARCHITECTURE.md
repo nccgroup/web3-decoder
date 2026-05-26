@@ -113,6 +113,7 @@ Implements `BurpExtension`. On `initialize(MontoyaApi)` it:
 | `Web3RequestEditor` | The **Web3 Request** tab. Renders decoded calldata as JSON and re-encodes edited args back into the request body on `getRequest()`. |
 | `Web3ResponseEditor` | The **Web3 Response** tab (read-only). Decodes the JSON-RPC `result` against the function/ABI recovered from the request. |
 | `MainChainsPanel` | The **Web3** suite tab. A 2×2 dashboard wiring together chain management, ABI cache, ABI editor, and the standalone calldata codec. |
+| `ui.editor.Web3JsonEditor` | Custom Swing JSON editor (syntax + semantic highlighting, line gutter, search bar, live validity) used by both HTTP message tabs and the Calldata Codec. Pure UI — the only async is an EDT re-style debounce timer; no `SwingWorker`, no network. |
 
 ### Orchestration layer
 
@@ -289,6 +290,7 @@ flowchart TD
 
 - **EDT discipline.** Editors capture state on the EDT, then do all decode/network
   work inside a `SwingWorker.doInBackground()` and push results back in `done()`.
+- The `ui.editor` highlighting pass runs on the EDT, debounced ~200 ms; it performs no I/O.
 - **Process-wide caches** (all `static`, shared across editor instances):
   - `Web3RequestContextDecoder.chainIdCache` — URL → chainId.
   - `ProxyDetector.implementationCache` — `rpcUrl|address` → implementation (`0x0`

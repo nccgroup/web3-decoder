@@ -30,7 +30,8 @@ web3_decoder_2/
         │   │   ├── decoder/                         # Decode/encode core
         │   │   ├── proxies/                         # Proxy detection
         │   │   ├── persistence/                     # Config + caches
-        │   │   └── ui/                              # Swing panels (Web3 suite tab)
+        │   │   ├── ui/                              # Swing panels (Web3 suite tab)
+        │   │   │   └── editor/                      # Custom JSON editor component
         │   └── resources/
         │       ├── chains.json                      # Default chain registry
         │       └── builtin-abis/multicall3.json     # Bundled Multicall3 ABI
@@ -122,6 +123,19 @@ graph LR
 | `CachedAbisListPanel` | Cached-ABI list; add manually or fetch from explorer; remove. |
 | `AbiEditorPanel` | View/edit/save a single ABI (pretty-print on load, minify on save). |
 | `CalldataCodecPanel` | Standalone decode/re-encode tool with optional RPC + proxy + multicall. |
+
+### `com.nccgroup.web3decoder.ui.editor`
+
+| File | Responsibility |
+|------|----------------|
+| `Web3JsonEditor` | Public reusable Swing JSON editor component; assembles gutter, text pane, and search bar. Used by both HTTP message tabs and the Calldata Codec. |
+| `JsonStyleScanner` | Pure-logic scanner; produces a list of `StyleSpan` (token ranges + `StyleKind`) from raw JSON text. |
+| `JsonSearchEngine` | Pure-logic search; finds all match ranges for a query string within the editor text. |
+| `JsonValidator` | Pure-logic validator; checks JSON well-formedness and reports the first error offset. |
+| `BracketMatcher` | Pure-logic matcher; locates the paired bracket for a given caret position; also defines `StyleKind`, `StyleSpan`, and `Range` value types. |
+| `EditorTheme` | Swing support; defines color constants (background, tokens, highlights) for the editor. |
+| `LineNumberGutter` | Swing support; `JComponent` painted alongside the text pane to show line numbers. |
+| `SearchBar` | Swing support; toolbar panel wiring together the search field, match navigation, and result count label. |
 
 ## Resources
 
