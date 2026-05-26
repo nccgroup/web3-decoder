@@ -351,7 +351,8 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         if (selected == null || selected.isEmpty()) {
             return null;
         }
-        return Selection.selection(burp.api.montoya.core.ByteArray.byteArray(selected.getBytes()));
+        return Selection.selection(burp.api.montoya.core.ByteArray.byteArray(
+                selected.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     @Override
