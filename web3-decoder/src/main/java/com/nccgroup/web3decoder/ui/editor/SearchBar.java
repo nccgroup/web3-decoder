@@ -2,23 +2,31 @@ package com.nccgroup.web3decoder.ui.editor;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
+import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
-import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
-import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultHighlighter;
 import javax.swing.text.Highlighter;
 
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -28,57 +36,78 @@ import java.util.List;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/** Find bar: highlight-all, prev/next, case and regex toggles. Painted on the pane's Highlighter. */
+/**
+ * Find bar styled to match Burp's native editor search: a settings (gear) popup with
+ * Case sensitive / Regex / Auto-scroll toggles, back/forward arrows, a "Search"
+ * placeholder field with a magnifier, and an "N highlights" label. Matches are painted
+ * on the pane's Highlighter. Uses FlatLaf client properties (Burp's Look-and-Feel);
+ * these degrade harmlessly under any other L&F.
+ */
 final class SearchBar extends JPanel {
 
     private final JTextPane textPane;
     private final JsonSearchEngine engine = new JsonSearchEngine();
     private EditorTheme theme;
 
-    private final JTextField queryField = new JTextField(22);
-    private final JLabel countLabel = new JLabel("0/0");
-    private final JToggleButton caseButton = new JToggleButton("Aa");
-    private final JToggleButton regexButton = new JToggleButton(".*");
-    private final JButton prevButton = new JButton("▲");
-    private final JButton nextButton = new JButton("▼");
+    private final JTextField queryField = new JTextField();
+    private final JLabel highlightsLabel = new JLabel("0 highlights");
+    private final JButton settingsButton = new JButton("⚙");   // gear
+    private final JButton prevButton = new JButton("←");       // back arrow
+    private final JButton nextButton = new JButton("→");       // forward arrow
+    private final JPopupMenu settingsMenu = new JPopupMenu();
+    private final JCheckBoxMenuItem caseItem = new JCheckBoxMenuItem("Case sensitive");
+    private final JCheckBoxMenuItem regexItem = new JCheckBoxMenuItem("Regex");
+    private final JCheckBoxMenuItem autoScrollItem =
+            new JCheckBoxMenuItem("Auto-scroll to match when text changes");
 
     private List<Range> matches = new ArrayList<>();
     private final List<Object> tags = new ArrayList<>();
     private int current = -1;
 
     SearchBar(JTextPane textPane, EditorTheme theme) {
-        super(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        super(new BorderLayout(6, 0));
         this.textPane = textPane;
         this.theme = theme;
-        // The bar is always visible (like Burp's native editor search), so there is
-        // nothing to discover; Ctrl/Cmd-F just moves focus into the query field.
+        // Always visible, like Burp's native editor search; Ctrl/Cmd-F just focuses it.
         build();
     }
 
     private void build() {
-        setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
-        caseButton.setToolTipText("Case sensitive");
-        regexButton.setToolTipText("Regular expression");
-        prevButton.setToolTipText("Previous match (Shift+Enter)");
-        nextButton.setToolTipText("Next match (Enter)");
+        setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
 
-        add(new JLabel("Find:"));
-        add(queryField);
-        add(countLabel);
-        add(prevButton);
-        add(nextButton);
-        add(caseButton);
-        add(regexButton);
+        styleToolBarButton(settingsButton, "Search settings");
+        styleToolBarButton(prevButton, "Previous match (Shift+Enter)");
+        styleToolBarButton(nextButton, "Next match (Enter)");
 
-        queryField.getDocument().addDocumentListener(new DocumentListener() {
-            public void insertUpdate(DocumentEvent e) { recompute(); }
-            public void removeUpdate(DocumentEvent e) { recompute(); }
-            public void changedUpdate(DocumentEvent e) { recompute(); }
-        });
-        caseButton.addActionListener(e -> recompute());
-        regexButton.addActionListener(e -> recompute());
+        settingsMenu.add(caseItem);
+        settingsMenu.add(regexItem);
+        settingsMenu.add(autoScrollItem);
+
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        left.setOpaque(false);
+        left.add(settingsButton);
+        left.add(prevButton);
+        left.add(nextButton);
+
+        queryField.putClientProperty("JTextField.placeholderText", "Search");
+        applyFieldStyle();
+
+        add(left, BorderLayout.WEST);
+        add(queryField, BorderLayout.CENTER);
+        add(highlightsLabel, BorderLayout.EAST);
+
+        settingsButton.addActionListener(e ->
+                settingsMenu.show(settingsButton, 0, -settingsMenu.getPreferredSize().height));
+        caseItem.addActionListener(e -> recompute(true));
+        regexItem.addActionListener(e -> recompute(true));
         prevButton.addActionListener(e -> navigate(-1));
         nextButton.addActionListener(e -> navigate(1));
+
+        queryField.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { recompute(true); }
+            public void removeUpdate(DocumentEvent e) { recompute(true); }
+            public void changedUpdate(DocumentEvent e) { recompute(true); }
+        });
 
         queryField.addKeyListener(new KeyAdapter() {
             @Override
@@ -93,8 +122,7 @@ final class SearchBar extends JPanel {
             }
         });
 
-        // Esc clears the query (dropping highlights) and returns focus to the editor;
-        // the bar itself stays visible.
+        // Esc clears the query (dropping highlights) and returns focus to the editor.
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "web3-clear-search");
         getActionMap().put("web3-clear-search", new AbstractAction() {
@@ -102,13 +130,29 @@ final class SearchBar extends JPanel {
                 clearAndReturnFocus();
             }
         });
+
+        updateCount();
+    }
+
+    private void styleToolBarButton(JButton b, String tooltip) {
+        b.setToolTipText(tooltip);
+        b.putClientProperty("JButton.buttonType", "toolBarButton"); // FlatLaf: flat/borderless
+        b.setFocusable(false);
+        b.setMargin(new Insets(2, 6, 2, 6));
+    }
+
+    /** Apply theme-dependent field styling (placeholder magnifier + muted count colour). */
+    private void applyFieldStyle() {
+        queryField.putClientProperty("JTextField.trailingIcon",
+                new MagnifierIcon(theme.gutterForeground, 14));
+        highlightsLabel.setForeground(theme.gutterForeground);
     }
 
     /** Move focus into the query field (e.g. on Ctrl/Cmd-F) and re-highlight the query. */
     void open() {
         queryField.requestFocusInWindow();
         queryField.selectAll();
-        recompute();
+        recompute(true);
     }
 
     /** Esc: clear the query (drops highlights) and hand focus back to the editor. */
@@ -119,34 +163,34 @@ final class SearchBar extends JPanel {
 
     /** Re-run the current query (e.g. after the document text changed). */
     void refresh() {
-        recompute();
+        recompute(autoScrollItem.isSelected());
     }
 
     void setTheme(EditorTheme theme) {
         this.theme = theme;
+        applyFieldStyle();
         repaintHighlights();
     }
 
-    private void recompute() {
+    private void recompute(boolean scroll) {
         clearTags();
         String q = queryField.getText();
-        matches = engine.find(textPane.getText(), q, caseButton.isSelected(), regexButton.isSelected());
+        matches = engine.find(textPane.getText(), q, caseItem.isSelected(), regexItem.isSelected());
 
         boolean validRegex = true;
-        if (regexButton.isSelected() && !q.isEmpty()) {
+        if (regexItem.isSelected() && !q.isEmpty()) {
             try {
                 Pattern.compile(q);
             } catch (PatternSyntaxException ex) {
                 validRegex = false;
             }
         }
-        queryField.setBackground(validRegex
-                ? UIManager.getColor("TextField.background")
-                : new Color(150, 70, 70));
+        // FlatLaf red outline for an invalid regex; cleared otherwise.
+        queryField.putClientProperty("JComponent.outline", validRegex ? null : "error");
 
         current = matches.isEmpty() ? -1 : 0;
         repaintHighlights();
-        scrollToCurrent();
+        if (scroll) scrollToCurrent();
         updateCount();
     }
 
@@ -194,6 +238,43 @@ final class SearchBar extends JPanel {
     }
 
     private void updateCount() {
-        countLabel.setText(matches.isEmpty() ? "0/0" : (current + 1) + "/" + matches.size());
+        int n = matches.size();
+        highlightsLabel.setText(n == 1 ? "1 highlight" : n + " highlights");
+    }
+
+    /** A small magnifying-glass glyph drawn to sit inside the search field's trailing edge. */
+    private static final class MagnifierIcon implements Icon {
+        private final Color color;
+        private final int size;
+
+        MagnifierIcon(Color color, int size) {
+            this.color = color != null ? color : Color.GRAY;
+            this.size = size;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return size;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return size;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(color);
+                g2.setStroke(new BasicStroke(1.4f));
+                int d = size - 5; // lens diameter
+                g2.drawOval(x, y, d, d);
+                g2.drawLine(x + d - 1, y + d - 1, x + size - 1, y + size - 1); // handle
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 }
