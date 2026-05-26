@@ -12,23 +12,30 @@ public final class BracketMatcher {
 
     /** Returns the matching bracket offset, or -1 if the caret is not beside a matched bracket. */
     public int match(String text, int caret) {
+        int pos = selectedBracketIndex(text, caret);
+        if (pos < 0) return -1;
+        return computePartners(text)[pos];
+    }
+
+    /**
+     * Returns the index of the bracket the caret is considered to be "on" — the bracket
+     * whose partner {@link #match} returns — or -1 if the caret is not beside a bracket.
+     * When both neighbours are brackets, the open bracket is preferred so a caret sitting
+     * between an open and its close highlights the open and its partner.
+     */
+    public int selectedBracketIndex(String text, int caret) {
         if (text == null) return -1;
         int n = text.length();
-        boolean caretValid  = caret >= 0 && caret < n && isBracket(text.charAt(caret));
-        boolean leftValid   = caret - 1 >= 0 && caret - 1 < n && isBracket(text.charAt(caret - 1));
-        int pos;
+        boolean caretValid = caret >= 0 && caret < n && isBracket(text.charAt(caret));
+        boolean leftValid = caret - 1 >= 0 && caret - 1 < n && isBracket(text.charAt(caret - 1));
         if (caretValid && leftValid) {
-            // When both neighbours are brackets, prefer the open bracket so that a
-            // caret sitting between an open and its close bracket highlights the open.
-            pos = isOpen(text.charAt(caret)) ? caret : caret - 1;
+            return isOpen(text.charAt(caret)) ? caret : caret - 1;
         } else if (caretValid) {
-            pos = caret;
+            return caret;
         } else if (leftValid) {
-            pos = caret - 1;
-        } else {
-            return -1;
+            return caret - 1;
         }
-        return computePartners(text)[pos];
+        return -1;
     }
 
     private static boolean isBracket(char c) {
