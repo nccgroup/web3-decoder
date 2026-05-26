@@ -20,6 +20,36 @@ class JsonStyleScannerTest {
         return null;
     }
 
+    /** Returns the span that starts exactly at the given offset, or null. */
+    private static StyleSpan spanAt(List<StyleSpan> spans, int start) {
+        for (StyleSpan s : spans) {
+            if (s.start == start) return s;
+        }
+        return null;
+    }
+
+    @Test
+    void argsKeysAndValuesAreBold() {
+        String json = "{\"function\":\"f()\",\"args\":{\"amountIn\":123,"
+                + "\"to\":\"0x1f98431c8ad98523631ae4a59f267346ea31f984\"}}";
+        List<StyleSpan> spans = scanner.scan(json);
+        assertTrue(spanAt(spans, json.indexOf("\"amountIn\"")).bold);          // arg key
+        assertTrue(spanAt(spans, json.indexOf("123")).bold);                   // arg number value
+        assertTrue(spanAt(spans, json.indexOf("\"0x1f")).bold);               // arg address value
+        // members outside args (and the args key itself) are not bold
+        assertFalse(spanAt(spans, json.indexOf("\"function\"")).bold);
+        assertFalse(spanAt(spans, json.indexOf("\"args\"")).bold);
+    }
+
+    @Test
+    void nestedArgsValuesAreBold() {
+        String json = "{\"args\":{\"path\":[\"0xabc\",1]}}";
+        List<StyleSpan> spans = scanner.scan(json);
+        assertTrue(spanAt(spans, json.indexOf("\"path\"")).bold);
+        assertTrue(spanAt(spans, json.indexOf("\"0xabc\"")).bold);            // nested array element
+        assertTrue(spanAt(spans, json.indexOf("1")).bold);
+    }
+
     @Test
     void functionValueIsFunctionKind() {
         String json = "{\"function\":\"swap(uint256,bool)\"}";

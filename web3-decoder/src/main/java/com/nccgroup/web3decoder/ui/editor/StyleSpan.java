@@ -7,11 +7,18 @@ public final class StyleSpan {
     public final int start;
     public final int end; // exclusive
     public final StyleKind kind;
+    /** Render this span bold (on top of its kind's colour) — e.g. function-argument keys/values. */
+    public final boolean bold;
 
     public StyleSpan(int start, int end, StyleKind kind) {
+        this(start, end, kind, false);
+    }
+
+    public StyleSpan(int start, int end, StyleKind kind, boolean bold) {
         this.start = start;
         this.end = end;
         this.kind = kind;
+        this.bold = bold;
     }
 
     public int length() {
@@ -23,16 +30,16 @@ public final class StyleSpan {
         if (this == o) return true;
         if (!(o instanceof StyleSpan)) return false;
         StyleSpan s = (StyleSpan) o;
-        return start == s.start && end == s.end && kind == s.kind;
+        return start == s.start && end == s.end && kind == s.kind && bold == s.bold;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(start, end, kind);
+        return Objects.hash(start, end, kind, bold);
     }
 
     @Override
     public String toString() {
-        return kind + "[" + start + "," + end + ")";
+        return kind + (bold ? "*" : "") + "[" + start + "," + end + ")";
     }
 }

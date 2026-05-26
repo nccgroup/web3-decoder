@@ -202,7 +202,7 @@ public final class Web3JsonEditor {
                 if (s.start < 0 || s.start >= len) continue;
                 int spanLen = Math.min(s.end, len) - s.start;
                 if (spanLen <= 0) continue;
-                doc.setCharacterAttributes(s.start, spanLen, attrFor(s.kind), false);
+                doc.setCharacterAttributes(s.start, spanLen, attrFor(s), false);
             }
             updateErrorIndicator(text);
         } catch (RuntimeException e) {
@@ -212,10 +212,10 @@ public final class Web3JsonEditor {
         }
     }
 
-    private SimpleAttributeSet attrFor(StyleKind kind) {
+    private SimpleAttributeSet attrFor(StyleSpan span) {
         SimpleAttributeSet a = new SimpleAttributeSet();
-        StyleConstants.setForeground(a, theme.color(kind));
-        StyleConstants.setBold(a, kind == StyleKind.FUNCTION);
+        StyleConstants.setForeground(a, theme.color(span.kind));
+        StyleConstants.setBold(a, span.bold || span.kind == StyleKind.FUNCTION);
         return a;
     }
 

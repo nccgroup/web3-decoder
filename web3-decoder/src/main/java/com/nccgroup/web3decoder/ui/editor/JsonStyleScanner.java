@@ -21,11 +21,18 @@ public final class JsonStyleScanner {
         final boolean object;
         boolean expectKey;   // true when the next string in an object is a key
         String pendingKey;   // most recent key parsed in this object
+        boolean inArgs;      // this container is the "args" value, or nested within it
 
         Frame(boolean object) {
             this.object = object;
             this.expectKey = object;
         }
+    }
+
+    /** A child container is in the args subtree if its parent is, or it is the value of an "args" key. */
+    private static boolean childInArgs(Frame parent) {
+        if (parent == null) return false;
+        return parent.inArgs || (parent.object && "args".equals(parent.pendingKey));
     }
 
     public List<StyleSpan> scan(String text) {
@@ -55,16 +62,22 @@ public final class JsonStyleScanner {
                 continue;
             }
             switch (c) {
-                case '{':
+                case '{': {
                     spans.add(new StyleSpan(i, i + 1, StyleKind.PUNCTUATION));
-                    stack.push(new Frame(true));
+                    Frame f = new Frame(true);
+                    f.inArgs = childInArgs(stack.peek());
+                    stack.push(f);
                     i++;
                     break;
-                case '[':
+                }
+                case '[': {
                     spans.add(new StyleSpan(i, i + 1, StyleKind.PUNCTUATION));
-                    stack.push(new Frame(false));
+                    Frame f = new Frame(false);
+                    f.inArgs = childInArgs(stack.peek());
+                    stack.push(f);
                     i++;
                     break;
+                }
                 case '}':
                 case ']':
                     spans.add(new StyleSpan(i, i + 1, StyleKind.PUNCTUATION));
@@ -88,24 +101,26 @@ public final class JsonStyleScanner {
                     int end = readString(text, i);
                     String content = text.substring(i + 1, Math.max(i + 1, end - 1));
                     Frame top = stack.peek();
+                    boolean bold = top != null && top.inArgs;
                     boolean isKey = top != null && top.object && top.expectKey;
                     if (isKey) {
-                        spans.add(new StyleSpan(i, end, StyleKind.KEY));
+                        spans.add(new StyleSpan(i, end, StyleKind.KEY, bold));
                         top.pendingKey = content;
                     } else {
-                        spans.add(new StyleSpan(i, end, classifyValueString(top, content)));
+                        spans.add(new StyleSpan(i, end, classifyValueString(top, content), bold));
                     }
                     i = end;
                     break;
                 }
                 default:
+                    boolean bold = !stack.isEmpty() && stack.peek().inArgs;
                     if (c == '-' || (c >= '0' && c <= '9')) {
                         int end = readNumber(text, i);
-                        spans.add(new StyleSpan(i, end, StyleKind.NUMBER));
+                        spans.add(new StyleSpan(i, end, StyleKind.NUMBER, bold));
                         i = end;
                     } else if (c == 't' || c == 'f' || c == 'n') {
                         int end = readWord(text, i);
-                        spans.add(new StyleSpan(i, end, StyleKind.BOOL_NULL));
+                        spans.add(new StyleSpan(i, end, StyleKind.BOOL_NULL, bold));
                         i = end;
                     } else {
                         i++; // unknown character: skip, stay resilient
