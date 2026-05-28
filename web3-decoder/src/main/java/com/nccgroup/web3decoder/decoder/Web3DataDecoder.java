@@ -3,6 +3,8 @@ package com.nccgroup.web3decoder.decoder;
 
 import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
+import com.nccgroup.web3decoder.detection.DetectedAbi;
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
 import burp.api.montoya.logging.Logging;
@@ -14,18 +16,28 @@ public class Web3DataDecoder {
     private final ProxyDetector proxyDetector;
     private final AbiProvider abiProvider;
     private final FourByteSignatureProvider fourByteSignatureProvider;
+    private final DetectedAbiStore detectedAbiStore;
     private String lastAbiJson;
     private final Logging logging;
 
     public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider, Logging logging) {
-        this(proxyDetector, abiProvider, logging, null);
+        this(proxyDetector, abiProvider, logging, null, null);
     }
 
     public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider, Logging logging, FourByteSignatureProvider fourByteSignatureProvider) {
+        this(proxyDetector, abiProvider, logging, fourByteSignatureProvider, null);
+    }
+
+    public Web3DataDecoder(ProxyDetector proxyDetector,
+                           AbiProvider abiProvider,
+                           Logging logging,
+                           FourByteSignatureProvider fourByteSignatureProvider,
+                           DetectedAbiStore detectedAbiStore) {
         this.proxyDetector = proxyDetector;
         this.abiProvider = abiProvider;
         this.logging = logging;
         this.fourByteSignatureProvider = fourByteSignatureProvider;
+        this.detectedAbiStore = detectedAbiStore;
     }
 
     /**
@@ -73,11 +85,29 @@ public class Web3DataDecoder {
             }
         }
 
-        Map<String, Object> decoded;
+        Map<String, Object> decoded = null;
         if (abiJson != null) {
             lastAbiJson = abiJson;
             decoded = ABIInputDecoder.decodeInput(lastAbiJson, inputData);
-        } else {
+        }
+
+        // Detected-ABI pool fallback: consulted between the provider and 4byte.
+        if (decoded == null && detectedAbiStore != null
+                && inputData != null && inputData.length() >= 10) {
+            String selector = inputData.substring(0, 10).toLowerCase();
+            for (DetectedAbi candidate : detectedAbiStore.findBySelector(selector)) {
+                try {
+                    decoded = ABIInputDecoder.decodeInput(candidate.canonicalJson(), inputData);
+                    lastAbiJson = candidate.canonicalJson();
+                    decodeSource = "detected";
+                    break;
+                } catch (Exception ignored) {
+                    // try next candidate
+                }
+            }
+        }
+
+        if (decoded == null) {
             String lookupNote = abiProvider.getLastLookupMessage();
             if (lookupNote != null && !lookupNote.isBlank()) {
                 logging.logToError("ABI unavailable for " + contractAddress + ": " + lookupNote);

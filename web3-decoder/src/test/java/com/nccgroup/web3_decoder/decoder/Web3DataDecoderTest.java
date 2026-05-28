@@ -4,6 +4,8 @@ import burp.api.montoya.logging.Logging;
 import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
+import com.nccgroup.web3decoder.detection.DetectedAbi;
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -23,7 +25,9 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -103,6 +107,38 @@ class Web3DataDecoderTest {
         assertEquals("balanceOf(address)", decoded.get("function"));
         assertEquals("4byte", decoded.get("decodeSource"));
         assertEquals(tokenAbiJson, decoder.getLastAbi());
+    }
+
+    @Test
+    @DisplayName("Uses detected ABI pool before 4byte when provider returns null")
+    void usesDetectedAbiPoolWhenProviderReturnsNull() throws Exception {
+        ProxyDetector proxyDetector = mock(ProxyDetector.class);
+        AbiProvider abiProvider = mock(AbiProvider.class);
+        Logging logging = mock(Logging.class);
+        FourByteSignatureProvider fourByte = mock(FourByteSignatureProvider.class);
+
+        when(proxyDetector.getImplementationAddress(anyString())).thenReturn(null);
+        when(abiProvider.getAbi(anyString())).thenReturn(null);
+        when(abiProvider.getLastLookupMessage()).thenReturn("");
+
+        String balanceOfAbi = "[{\"inputs\":[{\"name\":\"owner\",\"type\":\"address\"}],"
+                + "\"name\":\"balanceOf\",\"outputs\":[{\"name\":\"\",\"type\":\"uint256\"}],"
+                + "\"stateMutability\":\"view\",\"type\":\"function\"}]";
+        DetectedAbiStore store = mock(DetectedAbiStore.class);
+        DetectedAbi detected = new DetectedAbi(
+                "fp-test", balanceOfAbi, java.util.List.of("0x70a08231"));
+        when(store.findBySelector("0x70a08231")).thenReturn(java.util.List.of(detected));
+
+        Web3DataDecoder decoder = new Web3DataDecoder(
+                proxyDetector, abiProvider, logging, fourByte, store);
+
+        String calldata = "0x70a08231"
+                + "000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd";
+        Map<String, Object> result = decoder.decodeInput("0xcontract", calldata);
+
+        assertEquals("detected", result.get("decodeSource"));
+        assertEquals("balanceOf(address)", result.get("function"));
+        verify(fourByte, never()).lookupFunctionSignatures(anyString());
     }
 
     @Test
