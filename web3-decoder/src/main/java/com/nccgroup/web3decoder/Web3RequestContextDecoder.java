@@ -12,6 +12,7 @@ import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.RawTransactionDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
@@ -59,12 +60,19 @@ public class Web3RequestContextDecoder {
     private final ExtensionConfig config;
     private final Logging logging;
     private final ObjectMapper objectMapper;
+    private final DetectedAbiStore detectedAbiStore;
 
     public Web3RequestContextDecoder(MontoyaApi api, ExtensionConfig config, Logging logging) {
+        this(api, config, logging, null);
+    }
+
+    public Web3RequestContextDecoder(MontoyaApi api, ExtensionConfig config, Logging logging,
+                                     DetectedAbiStore detectedAbiStore) {
         this.api = api;
         this.config = config;
         this.logging = logging;
         this.objectMapper = new ObjectMapper();
+        this.detectedAbiStore = detectedAbiStore;
     }
 
     static final class RpcBatchItem {
@@ -390,7 +398,7 @@ public class Web3RequestContextDecoder {
                         config.resolveExplorerAPIKey(chainInfo));
                 ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
                 result = DecoderResult.available(new Web3DataDecoder(proxyDetector, abiProvider, logging,
-                        new FourByteSignatureProvider(api)));
+                        new FourByteSignatureProvider(api), detectedAbiStore));
             }
         }
         cache.put(chainId, result);

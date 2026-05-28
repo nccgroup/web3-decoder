@@ -1,13 +1,13 @@
 package com.nccgroup.web3decoder.detection;
 
 import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.logging.Logging;
 import burp.api.montoya.scanner.AuditResult;
 import burp.api.montoya.scanner.ConsolidationAction;
-import burp.api.montoya.scanner.ScanCheck;
-import burp.api.montoya.scanner.audit.insertionpoint.AuditInsertionPoint;
 import burp.api.montoya.scanner.audit.issues.AuditIssue;
 import burp.api.montoya.scanner.audit.issues.AuditIssueConfidence;
 import burp.api.montoya.scanner.audit.issues.AuditIssueSeverity;
+import burp.api.montoya.scanner.scancheck.PassiveScanCheck;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,8 +26,9 @@ import java.util.stream.Collectors;
  * a running Burp — same hazard as {@code PersistedObject.persistedObject} from
  * Task 6).
  */
-public final class AbiDetectionScanCheck implements ScanCheck {
+public final class AbiDetectionScanCheck implements PassiveScanCheck {
 
+    private static final String CHECK_NAME = "Web3 Decoder — ABI Detection";
     private static final String ISSUE_NAME = "Solidity contract ABI detected";
     private static final String ISSUE_BACKGROUND =
             "Web3 Decoder detected one or more Solidity contract ABIs embedded in this response. "
@@ -36,9 +37,15 @@ public final class AbiDetectionScanCheck implements ScanCheck {
     private final DetectedAbiStore store;
     private final BiFunction<List<DetectedAbi>, IssueContext, AuditIssue> issueFactory;
     private final Function<List<AuditIssue>, AuditResult> resultFactory;
+    private final Logging logging;
 
     public AbiDetectionScanCheck(DetectedAbiStore store) {
-        this(store, AbiDetectionScanCheck::defaultIssueFactory, AuditResult::auditResult);
+        this(store, (Logging) null);
+    }
+
+    /** Production constructor with logging — fires a single line when new ABIs are added. */
+    public AbiDetectionScanCheck(DetectedAbiStore store, Logging logging) {
+        this(store, AbiDetectionScanCheck::defaultIssueFactory, AuditResult::auditResult, logging);
     }
 
     /**
@@ -48,7 +55,7 @@ public final class AbiDetectionScanCheck implements ScanCheck {
      */
     public AbiDetectionScanCheck(DetectedAbiStore store,
                                  BiFunction<List<DetectedAbi>, IssueContext, AuditIssue> issueFactory) {
-        this(store, issueFactory, AuditResult::auditResult);
+        this(store, issueFactory, AuditResult::auditResult, null);
     }
 
     /**
@@ -60,19 +67,26 @@ public final class AbiDetectionScanCheck implements ScanCheck {
     public AbiDetectionScanCheck(DetectedAbiStore store,
                                  BiFunction<List<DetectedAbi>, IssueContext, AuditIssue> issueFactory,
                                  Function<List<AuditIssue>, AuditResult> resultFactory) {
+        this(store, issueFactory, resultFactory, null);
+    }
+
+    public AbiDetectionScanCheck(DetectedAbiStore store,
+                                 BiFunction<List<DetectedAbi>, IssueContext, AuditIssue> issueFactory,
+                                 Function<List<AuditIssue>, AuditResult> resultFactory,
+                                 Logging logging) {
         this.store = store;
         this.issueFactory = issueFactory;
         this.resultFactory = resultFactory;
+        this.logging = logging;
     }
 
     @Override
-    public AuditResult activeAudit(HttpRequestResponse baseRequestResponse,
-                                   AuditInsertionPoint auditInsertionPoint) {
-        return resultFactory.apply(List.of());
+    public String checkName() {
+        return CHECK_NAME;
     }
 
     @Override
-    public AuditResult passiveAudit(HttpRequestResponse baseRequestResponse) {
+    public AuditResult doCheck(HttpRequestResponse baseRequestResponse) {
         if (baseRequestResponse == null || baseRequestResponse.response() == null) {
             return resultFactory.apply(List.of());
         }
@@ -86,12 +100,16 @@ public final class AbiDetectionScanCheck implements ScanCheck {
 
         String sourceUrl = baseRequestResponse.request() != null
                 ? baseRequestResponse.request().url() : "";
-
         List<DetectedAbi> newlyAdded = new ArrayList<>();
         for (DetectedAbi abi : found) {
             if (store.saveIfNew(abi, sourceUrl)) newlyAdded.add(abi);
         }
         if (newlyAdded.isEmpty()) return resultFactory.apply(List.of());
+
+        if (logging != null) {
+            logging.logToOutput("Web3 Decoder: detected " + newlyAdded.size()
+                    + " new ABI(s) in " + sourceUrl);
+        }
 
         IssueContext ctx = new IssueContext(
                 ISSUE_NAME,
@@ -109,7 +127,7 @@ public final class AbiDetectionScanCheck implements ScanCheck {
     }
 
     @Override
-    public ConsolidationAction consolidateIssues(AuditIssue newIssue, AuditIssue existingIssue) {
+    public ConsolidationAction consolidateIssues(AuditIssue existingIssue, AuditIssue newIssue) {
         return ConsolidationAction.KEEP_EXISTING;
     }
 

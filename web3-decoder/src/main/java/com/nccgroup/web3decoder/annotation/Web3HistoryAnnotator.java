@@ -11,6 +11,7 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.logging.Logging;
 
 import com.nccgroup.web3decoder.Web3RequestContextDecoder;
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 
 import java.util.List;
@@ -40,9 +41,13 @@ public class Web3HistoryAnnotator implements HttpHandler {
     private final Map<String, AnnotationNoteBuilder.Result> noteCache = new ConcurrentHashMap<>();
 
     public Web3HistoryAnnotator(MontoyaApi api, ExtensionConfig config) {
+        this(api, config, null);
+    }
+
+    public Web3HistoryAnnotator(MontoyaApi api, ExtensionConfig config, DetectedAbiStore detectedAbiStore) {
         this.config = config;
         this.logging = api.logging();
-        this.decoder = new Web3RequestContextDecoder(api, config, api.logging());
+        this.decoder = new Web3RequestContextDecoder(api, config, api.logging(), detectedAbiStore);
     }
 
     @Override

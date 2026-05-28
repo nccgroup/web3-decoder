@@ -64,7 +64,7 @@ class AbiDetectionScanCheckTest {
 
     @Test
     void emptyBodyProducesNoIssues() {
-        AuditResult result = check.passiveAudit(mockRequestResponse(""));
+        AuditResult result = check.doCheck(mockRequestResponse(""));
         assertEquals(0, result.auditIssues().size());
     }
 
@@ -72,7 +72,7 @@ class AbiDetectionScanCheckTest {
     void newAbiProducesOneInformationalIssue() {
         String body = "[{type:\"function\",name:\"foo\",inputs:[],outputs:[],stateMutability:\"view\"}]";
         when(store.saveIfNew(any(), anyString())).thenReturn(true);
-        AuditResult result = check.passiveAudit(mockRequestResponse(body));
+        AuditResult result = check.doCheck(mockRequestResponse(body));
         assertEquals(1, result.auditIssues().size());
         assertEquals(AuditIssueSeverity.INFORMATION, capturedSeverity);
         assertEquals(AuditIssueConfidence.CERTAIN, capturedConfidence);
@@ -87,7 +87,7 @@ class AbiDetectionScanCheckTest {
     void alreadyKnownAbiProducesNoIssue() {
         String body = "[{type:\"function\",name:\"foo\",inputs:[],outputs:[],stateMutability:\"view\"}]";
         when(store.saveIfNew(any(), anyString())).thenReturn(false);
-        AuditResult result = check.passiveAudit(mockRequestResponse(body));
+        AuditResult result = check.doCheck(mockRequestResponse(body));
         assertEquals(0, result.auditIssues().size());
     }
 

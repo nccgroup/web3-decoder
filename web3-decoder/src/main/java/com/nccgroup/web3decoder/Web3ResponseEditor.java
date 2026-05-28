@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
 
@@ -38,6 +39,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     private final Logging logging;
     private final ObjectMapper objectMapper;
     private final Web3RequestContextDecoder contextDecoder;
+    private final DetectedAbiStore detectedAbiStore;
     private HttpRequestResponse requestResponse;
 
     private static DefaultPrettyPrinter buildPrettyPrinter() {
@@ -49,9 +51,15 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     }
 
     public Web3ResponseEditor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext) {
+        this(api, config, creationContext, null);
+    }
+
+    public Web3ResponseEditor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext,
+                              DetectedAbiStore detectedAbiStore) {
         this.logging = api.logging();
         this.objectMapper = new ObjectMapper();
-        this.contextDecoder = new Web3RequestContextDecoder(api, config, logging);
+        this.detectedAbiStore = detectedAbiStore;
+        this.contextDecoder = new Web3RequestContextDecoder(api, config, logging, detectedAbiStore);
         this.responseEditor = new Web3JsonEditor(false, api.logging());
     }
 

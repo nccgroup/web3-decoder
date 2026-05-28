@@ -1,7 +1,6 @@
 package com.nccgroup.web3decoder;
 
-import org.bouncycastle.asn1.x509.Extension;
-
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 
 import burp.api.montoya.MontoyaApi;
@@ -15,21 +14,28 @@ class Web3EditorTabProvider implements HttpRequestEditorProvider, HttpResponseEd
 {
     private final MontoyaApi api;
     private final ExtensionConfig config;
+    private final DetectedAbiStore detectedAbiStore;
 
     Web3EditorTabProvider(MontoyaApi api, ExtensionConfig config)
     {
+        this(api, config, null);
+    }
+
+    Web3EditorTabProvider(MontoyaApi api, ExtensionConfig config, DetectedAbiStore detectedAbiStore)
+    {
         this.api = api;
         this.config = config;
+        this.detectedAbiStore = detectedAbiStore;
     }
 
     @Override
     public ExtensionProvidedHttpRequestEditor provideHttpRequestEditor(EditorCreationContext creationContext)
     {
-        return new Web3RequestEditor(api, config, creationContext);
+        return new Web3RequestEditor(api, config, creationContext, detectedAbiStore);
     }
 
     @Override
     public ExtensionProvidedHttpResponseEditor provideHttpResponseEditor(EditorCreationContext creationContext) {
-        return new Web3ResponseEditor(api, config, creationContext);
+        return new Web3ResponseEditor(api, config, creationContext, detectedAbiStore);
     }
 }

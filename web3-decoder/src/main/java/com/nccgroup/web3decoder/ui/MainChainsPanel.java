@@ -1,6 +1,7 @@
 // File: MainChainsPanel.java
 package com.nccgroup.web3decoder.ui;
 
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.CachedAbis;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import burp.api.montoya.MontoyaApi;
@@ -31,6 +32,10 @@ public class MainChainsPanel extends JPanel {
      * @param config The ExtensionConfig instance for data access.
      */
     public MainChainsPanel(MontoyaApi api, ExtensionConfig config) {
+        this(api, config, null);
+    }
+
+    public MainChainsPanel(MontoyaApi api, ExtensionConfig config, DetectedAbiStore detectedAbiStore) {
         this.api = api;
         this.config = config;
         this.cachedAbis = new CachedAbis(api); // Initialize CachedABIs
@@ -39,7 +44,7 @@ public class MainChainsPanel extends JPanel {
         this.chainsListPanel = new ChainsListPanel(api, config);
         this.cachedAbisListPanel = new CachedAbisListPanel(api, config, cachedAbis);
         this.abiEditorPanel = new AbiEditorPanel(api);
-        this.calldataCodecPanel = new CalldataCodecPanel(api, config, cachedAbis);
+        this.calldataCodecPanel = new CalldataCodecPanel(api, config, cachedAbis, detectedAbiStore);
 
         initializeUI();
         loadData();

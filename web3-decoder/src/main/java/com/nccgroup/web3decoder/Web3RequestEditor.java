@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
 
@@ -37,9 +38,14 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
     private String functionSignature;
 
     public Web3RequestEditor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext) {
+        this(api, config, creationContext, null);
+    }
+
+    public Web3RequestEditor(MontoyaApi api, ExtensionConfig config, EditorCreationContext creationContext,
+                             DetectedAbiStore detectedAbiStore) {
         this.logging = api.logging();
         this.objectMapper = new ObjectMapper();
-        this.contextDecoder = new Web3RequestContextDecoder(api, config, logging);
+        this.contextDecoder = new Web3RequestContextDecoder(api, config, logging, detectedAbiStore);
 
         boolean editable = creationContext.editorMode() != EditorMode.READ_ONLY;
         this.requestEditor = new Web3JsonEditor(editable, api.logging());

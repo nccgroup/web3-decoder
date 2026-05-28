@@ -10,6 +10,7 @@ import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
+import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.CachedAbis;
 import com.nccgroup.web3decoder.persistence.ChainInfo;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
@@ -32,6 +33,7 @@ public class CalldataCodecPanel extends JPanel {
     private final CachedAbis cachedAbis;
     private final ObjectMapper objectMapper;
     private final FourByteSignatureProvider fourByteSignatureProvider;
+    private final DetectedAbiStore detectedAbiStore;
 
     private final JTextField chainIdField;
     private final JTextField contractAddressField;
@@ -47,11 +49,17 @@ public class CalldataCodecPanel extends JPanel {
     private String lastDecodedAbiJson = null;
 
     public CalldataCodecPanel(MontoyaApi api, ExtensionConfig config, CachedAbis cachedAbis) {
+        this(api, config, cachedAbis, null);
+    }
+
+    public CalldataCodecPanel(MontoyaApi api, ExtensionConfig config, CachedAbis cachedAbis,
+                              DetectedAbiStore detectedAbiStore) {
         this.api = api;
         this.config = config;
         this.cachedAbis = cachedAbis;
         this.objectMapper = new ObjectMapper();
         this.fourByteSignatureProvider = new FourByteSignatureProvider(api);
+        this.detectedAbiStore = detectedAbiStore;
         this.chainIdField = new JTextField();
         this.contractAddressField = new JTextField();
         this.rpcUrlField = new JTextField();
@@ -240,7 +248,7 @@ public class CalldataCodecPanel extends JPanel {
         if (!input.rpcUrl.isEmpty() && chain != null) {
             AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
-            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider);
+            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider, detectedAbiStore);
             decodedData = decoder.decodeInput(input.contractAddress, calldata);
             abiUsed = decoder.getLastAbi();
             if (abiUsed != null) {
@@ -313,7 +321,7 @@ public class CalldataCodecPanel extends JPanel {
         if (!input.rpcUrl.isEmpty() && chain != null) {
             AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
-            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider);
+            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider, detectedAbiStore);
             return decoder.decodeInput(normalizedTarget, callData);
         }
 
