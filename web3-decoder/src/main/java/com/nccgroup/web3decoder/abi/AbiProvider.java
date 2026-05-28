@@ -20,6 +20,7 @@ public class AbiProvider implements IAbiProvider {
     private String lastAbiSource;
     private AbiLookupStatus lastLookupStatus = AbiLookupStatus.FOUND;
     private String lastLookupMessage = "";
+    private boolean loggedNoExplorer = false;
 
     public AbiLookupStatus getLastLookupStatus() {
         return lastLookupStatus;
@@ -60,7 +61,10 @@ public class AbiProvider implements IAbiProvider {
         if (blockExplorer.isEmpty()) {
             lastLookupStatus = AbiLookupStatus.NO_EXPLORER;
             lastLookupMessage = "No block explorer configured for chain " + chainId;
-            logging.logToOutput(lastLookupMessage + ". Explorer ABI fetch skipped.");
+            if (!loggedNoExplorer) {
+                logging.logToOutput(lastLookupMessage + ". Explorer ABI fetch skipped.");
+                loggedNoExplorer = true;
+            }
             return null;
         }
 
