@@ -17,9 +17,11 @@ public final class AbiDetectionPipeline {
 
     public static List<DetectedAbi> detect(String body) {
         if (body == null || body.length() < 16) return List.of();
+        List<Integer> offsets = AbiTokenScanner.findCandidateOffsets(body);
+        boolean[] inStringMap = AbiBoundaryExtractor.computeInStringMap(body);
         Map<String, DetectedAbi> byFingerprint = new LinkedHashMap<>();
-        for (int offset : AbiTokenScanner.findCandidateOffsets(body)) {
-            Optional<String> slice = AbiBoundaryExtractor.extract(body, offset);
+        for (int offset : offsets) {
+            Optional<String> slice = AbiBoundaryExtractor.extract(body, offset, inStringMap);
             if (slice.isEmpty()) continue;
             Optional<String> canonical = AbiNormalizer.toCanonicalJson(slice.get());
             if (canonical.isEmpty()) continue;
