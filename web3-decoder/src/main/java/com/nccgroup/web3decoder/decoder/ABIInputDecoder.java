@@ -3,12 +3,12 @@ package com.nccgroup.web3decoder.decoder;
 
 import com.fasterxml.jackson.core.type.TypeReference;  // Jackson for ABI JSON parsing
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nccgroup.web3decoder.detection.AbiSelectorBuilder;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.FunctionReturnDecoder;
 import org.web3j.abi.TypeReference.StaticArrayTypeReference;
 import org.web3j.abi.datatypes.*;
 import org.web3j.abi.datatypes.generated.*;
-import org.web3j.crypto.Hash;
 import org.web3j.utils.Numeric;
 
 import java.lang.reflect.Constructor;
@@ -36,7 +36,7 @@ public class ABIInputDecoder {
             if ("function".equals(functionDefinition.get("type"))) {
                 // Get function signature
                 String functionSignature = buildMethodSignature(functionDefinition);
-                String selectorFromABI = buildMethodSelector(functionSignature);
+                String selectorFromABI = buildMethodSelector(functionDefinition);
     
                 // If the selector matches, decode the input
                 if (methodSelector.equals(selectorFromABI)) {
@@ -198,26 +198,15 @@ public class ABIInputDecoder {
     }
 
     // Method to build function signature (e.g., myFunction(address,uint256))
+    // Delegates to AbiSelectorBuilder so the canonical-signature/selector logic
+    // lives in one place (shared with passive ABI detection).
     private static String buildMethodSignature(Map<String, Object> functionDefinition) {
-        StringBuilder signatureBuilder = new StringBuilder();
-        signatureBuilder.append(functionDefinition.get("name")).append("(");
-
-        List<Map<String, Object>> inputs = (List<Map<String, Object>>) functionDefinition.get("inputs");
-        for (int i = 0; i < inputs.size(); i++) {
-            signatureBuilder.append(buildCanonicalType(inputs.get(i)));
-            if (i < inputs.size() - 1) {
-                signatureBuilder.append(",");
-            }
-        }
-
-        signatureBuilder.append(")");
-        return signatureBuilder.toString();
+        return AbiSelectorBuilder.canonicalSignature(functionDefinition);
     }
 
     // Method to build the method selector (first 4 bytes of the function signature hash)
-    private static String buildMethodSelector(String methodSignature) {
-        String hash = Hash.sha3String(methodSignature);
-        return "0x" + hash.substring(2, 10); // Take first 4 bytes (8 hex chars) after "0x"
+    private static String buildMethodSelector(Map<String, Object> functionDefinition) {
+        return AbiSelectorBuilder.selectorFor(functionDefinition);
     }
 
     // Method to get input parameter types from ABI
@@ -706,29 +695,6 @@ public class ABIInputDecoder {
             return "int256";
         }
         return solidityType;
-    }
-
-    private static String buildCanonicalType(Map<String, Object> parameterDefinition) {
-        String type = normalizeSolidityType((String) parameterDefinition.get("type"));
-        if (type.startsWith(TYPE_TUPLE)) {
-            String suffix = type.substring(TYPE_TUPLE.length());
-            List<Map<String, Object>> components = (List<Map<String, Object>>) parameterDefinition.get("components");
-            if (components == null || components.isEmpty()) {
-                throw new IllegalArgumentException("Tuple type is missing components.");
-            }
-
-            StringBuilder builder = new StringBuilder("(");
-            for (int i = 0; i < components.size(); i++) {
-                builder.append(buildCanonicalType(components.get(i)));
-                if (i < components.size() - 1) {
-                    builder.append(",");
-                }
-            }
-            builder.append(")");
-            builder.append(suffix);
-            return builder.toString();
-        }
-        return type;
     }
 
     private static List<Map<String, Object>> getStructComponents(Map<String, Object> parameterDefinition, List<Map<String, Object>> abiList) throws ClassNotFoundException {
