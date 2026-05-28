@@ -39,13 +39,17 @@ public final class AbiValidator {
         for (JsonNode entry : tree) {
             if (!entry.isObject()) return Optional.empty();
             JsonNode type = entry.get("type");
-            if (type == null || !type.isTextual() || !VALID_TYPES.contains(type.asText())) {
-                return Optional.empty();
-            }
-            if ("function".equals(type.asText())) {
+            if (type == null || !type.isTextual()) return Optional.empty();
+            String typeName = type.asText();
+            if (!VALID_TYPES.contains(typeName)) return Optional.empty();
+            if ("function".equals(typeName)) {
                 Map<String, Object> fnMap = treeToFunctionMap(entry);
                 if (fnMap == null) return Optional.empty();
-                selectorSet.add(AbiSelectorBuilder.selectorFor(fnMap));
+                try {
+                    selectorSet.add(AbiSelectorBuilder.selectorFor(fnMap));
+                } catch (RuntimeException e) {
+                    return Optional.empty();
+                }
             }
         }
 

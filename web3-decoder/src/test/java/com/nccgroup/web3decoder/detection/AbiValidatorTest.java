@@ -69,4 +69,14 @@ class AbiValidatorTest {
         assertNotEquals(AbiValidator.validate(a).get().fingerprint(),
                         AbiValidator.validate(b).get().fingerprint());
     }
+
+    @Test
+    void rejectsFunctionWithMalformedTupleInput() {
+        // tuple input without "components" -- would make AbiSelectorBuilder throw
+        String json = "[{\"type\":\"function\",\"name\":\"foo\","
+                + "\"inputs\":[{\"name\":\"x\",\"type\":\"tuple\"}],"
+                + "\"outputs\":[],\"stateMutability\":\"view\"}]";
+        Optional<DetectedAbi> result = AbiValidator.validate(json);
+        assertEquals(Optional.empty(), result);
+    }
 }
