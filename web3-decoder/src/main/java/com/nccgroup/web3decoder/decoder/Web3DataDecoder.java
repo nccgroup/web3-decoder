@@ -51,37 +51,44 @@ public class Web3DataDecoder {
      */
     public Map<String, Object> decodeInput(String contractAddress, String inputData) throws Exception {
         // Attempt to get the implementation address via ProxyDetector
-        String implementationAddress = proxyDetector.getImplementationAddress(contractAddress);
+        String implementationAddress = proxyDetector == null
+                ? null : proxyDetector.getImplementationAddress(contractAddress);
         boolean proxyDetected = implementationAddress != null;
         String decodedUsingAddress = contractAddress;
         String decodeSource = null;
         String abiJson = null;
 
-        if (proxyDetected) {
-            // Prefer the implementation contract ABI when a proxy is detected.
-            String abi = abiProvider.getAbi(implementationAddress);
-            if (abi != null) {
-                abiJson = abi;
-                decodeSource = abiProvider.getLastAbiSource();
-                decodedUsingAddress = implementationAddress;
-            } else {
-                // Fall back to an ABI stored against the proxy address itself —
-                // users commonly cache ABIs under the address they see in the
-                // calldata, not the resolved implementation.
-                abi = abiProvider.getAbi(contractAddress);
+        // The AbiProvider chain (cache → builtin → etherscan) is chain-scoped. If
+        // no chain context is available (e.g. eth_chainId probe failed), the caller
+        // passes null and we skip straight to the chain-agnostic fallbacks below
+        // (detected pool + 4byte).
+        if (abiProvider != null) {
+            if (proxyDetected) {
+                // Prefer the implementation contract ABI when a proxy is detected.
+                String abi = abiProvider.getAbi(implementationAddress);
                 if (abi != null) {
                     abiJson = abi;
                     decodeSource = abiProvider.getLastAbiSource();
-                    decodedUsingAddress = contractAddress;
-                    proxyDetected = false;
+                    decodedUsingAddress = implementationAddress;
+                } else {
+                    // Fall back to an ABI stored against the proxy address itself —
+                    // users commonly cache ABIs under the address they see in the
+                    // calldata, not the resolved implementation.
+                    abi = abiProvider.getAbi(contractAddress);
+                    if (abi != null) {
+                        abiJson = abi;
+                        decodeSource = abiProvider.getLastAbiSource();
+                        decodedUsingAddress = contractAddress;
+                        proxyDetected = false;
+                    }
                 }
-            }
-        } else {
-            // Fetch the ABI for the original contract
-            String abi = abiProvider.getAbi(contractAddress);
-            if (abi != null) {
-                abiJson = abi;
-                decodeSource = abiProvider.getLastAbiSource();
+            } else {
+                // Fetch the ABI for the original contract
+                String abi = abiProvider.getAbi(contractAddress);
+                if (abi != null) {
+                    abiJson = abi;
+                    decodeSource = abiProvider.getLastAbiSource();
+                }
             }
         }
 
@@ -108,7 +115,7 @@ public class Web3DataDecoder {
         }
 
         if (decoded == null) {
-            String lookupNote = abiProvider.getLastLookupMessage();
+            String lookupNote = abiProvider == null ? "" : abiProvider.getLastLookupMessage();
             if (lookupNote != null && !lookupNote.isBlank()) {
                 logging.logToError("ABI unavailable for " + contractAddress + ": " + lookupNote);
             }

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -75,7 +76,12 @@ class Web3RequestContextDecoderTest {
     }
 
     @Test
-    void reportsUnresolvedChainIdWithActionableMessage() {
+    void attemptsChainAgnosticFallbacksWhenChainIdUnresolved() {
+        // When eth_chainId fails we no longer refuse to decode — we still try the
+        // chain-agnostic paths (detected ABI pool, then 4byte). With no detected
+        // entries and 4byte unreachable in this test, decode falls through to the
+        // standard "ABI lookup failed" error rather than the legacy "Could not
+        // determine chain ID" early-return.
         MontoyaApi api = mock(MontoyaApi.class);
         Http http = mock(Http.class);
         Logging logging = mock(Logging.class);
@@ -86,8 +92,10 @@ class Web3RequestContextDecoderTest {
         when(request.url()).thenReturn("https://rpc.test/unreachable");
         when(request.withBody(anyString())).thenReturn(mock(HttpRequest.class));
 
-        // eth_chainId probe never succeeds.
+        // Every outbound HTTP call fails — eth_chainId probe, proxy storage slot
+        // probes, and the 4byte lookup all throw.
         when(api.http()).thenReturn(http);
+        when(api.logging()).thenReturn(logging);
         when(http.sendRequest(any(HttpRequest.class))).thenThrow(new RuntimeException("connection refused"));
 
         HttpRequestResponse requestResponse = mock(HttpRequestResponse.class);
@@ -99,11 +107,9 @@ class Web3RequestContextDecoderTest {
         assertEquals(1, rows.size());
         Map<String, Object> row = rows.get(0);
         assertEquals("error", row.get("status"));
-        assertEquals(
-                "Could not determine the chain ID for this endpoint. The eth_chainId probe failed or returned an "
-                        + "unexpected result — verify the URL is a reachable JSON-RPC endpoint. See the Web3 "
-                        + "Decoder error log for details.",
-                row.get("reason"));
+        String reason = String.valueOf(row.get("reason"));
+        assertTrue(reason.contains("ABI lookup failed"),
+                "expected decode-attempt failure rather than chain-ID refusal, got: " + reason);
     }
 
     @Test

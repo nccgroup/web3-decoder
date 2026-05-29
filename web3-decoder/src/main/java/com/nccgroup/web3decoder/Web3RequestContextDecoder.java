@@ -43,11 +43,6 @@ public class Web3RequestContextDecoder {
 
     // Actionable reasons surfaced when the decoder can't be initialized, kept here
     // so the distinct causes don't collapse into one opaque message.
-    static final String REASON_CHAIN_ID_UNRESOLVED =
-            "Could not determine the chain ID for this endpoint. The eth_chainId probe failed or returned an "
-                    + "unexpected result — verify the URL is a reachable JSON-RPC endpoint. See the Web3 "
-                    + "Decoder error log for details.";
-
     static String chainNotConfiguredReason(int chainId) {
         return "Chain ID " + chainId + " is not in your configured chains. Add it under the \"Web3\" tab → "
                 + "\"Chains Management\" to enable ABI-based decoding.";
@@ -387,7 +382,13 @@ public class Web3RequestContextDecoder {
 
         DecoderResult result;
         if (chainId == -1) {
-            result = DecoderResult.unavailable(REASON_CHAIN_ID_UNRESOLVED);
+            // No chain context (eth_chainId probe failed). Build a decoder with a
+            // null AbiProvider so cache/builtin/etherscan are skipped, and rely on
+            // the chain-agnostic fallbacks (detected pool, then 4byte). Better
+            // than refusing to decode at all.
+            ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
+            result = DecoderResult.available(new Web3DataDecoder(proxyDetector, null, logging,
+                    new FourByteSignatureProvider(api), detectedAbiStore));
         } else {
             ChainInfo chainInfo = config.getChain(chainId);
             if (chainInfo == null) {
