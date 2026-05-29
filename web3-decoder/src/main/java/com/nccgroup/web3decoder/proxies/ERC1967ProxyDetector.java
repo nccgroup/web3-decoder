@@ -1,6 +1,7 @@
 package com.nccgroup.web3decoder.proxies;
 
 import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -8,16 +9,23 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.web3j.utils.Numeric;
 
+import java.util.List;
 import java.util.Map;
 
 public class ERC1967ProxyDetector implements IProxyDetector {
 
     private final MontoyaApi montoyaApi;
     private final String jsonRpcUrl; // Ethereum node endpoint (e.g., Infura)
+    private final List<HttpHeader> originHeaders;
 
     public ERC1967ProxyDetector(MontoyaApi montoyaApi, String jsonRpcUrl) {
+        this(montoyaApi, jsonRpcUrl, List.of());
+    }
+
+    public ERC1967ProxyDetector(MontoyaApi montoyaApi, String jsonRpcUrl, List<HttpHeader> originHeaders) {
         this.montoyaApi = montoyaApi;
         this.jsonRpcUrl = jsonRpcUrl;
+        this.originHeaders = originHeaders == null ? List.of() : originHeaders;
     }
 
     // @Override
@@ -52,11 +60,13 @@ public class ERC1967ProxyDetector implements IProxyDetector {
         ObjectMapper objectMapper = new ObjectMapper();
         String requestBody = objectMapper.writeValueAsString(jsonRpcRequest);
 
-        // Build the HTTP request using MontoyaApi
+        // Build the HTTP request using MontoyaApi, replaying origin headers so the
+        // RPC's auth/origin/key checks pass (the dApp's request had them, ours wouldn't).
         HttpRequest httpRequest = HttpRequest.httpRequestFromUrl(jsonRpcUrl)
                 .withMethod("POST")
                 .withHeader("Content-Type", "application/json")
                 .withBody(requestBody);
+        httpRequest = ProxyDetector.withForwardedHeaders(httpRequest, originHeaders);
 
         // Send the request and get the response
         HttpRequestResponse httpRequestResponse = montoyaApi.http().sendRequest(httpRequest);

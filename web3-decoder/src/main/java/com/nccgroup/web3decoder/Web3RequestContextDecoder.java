@@ -386,7 +386,8 @@ public class Web3RequestContextDecoder {
             // null AbiProvider so cache/builtin/etherscan are skipped, and rely on
             // the chain-agnostic fallbacks (detected pool, then 4byte). Better
             // than refusing to decode at all.
-            ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
+            ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url(),
+                    requestResponse.request().headers());
             result = DecoderResult.available(new Web3DataDecoder(proxyDetector, null, logging,
                     new FourByteSignatureProvider(api), detectedAbiStore));
         } else {
@@ -397,7 +398,8 @@ public class Web3RequestContextDecoder {
             } else {
                 AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(),
                         config.resolveExplorerAPIKey(chainInfo));
-                ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url());
+                ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url(),
+                    requestResponse.request().headers());
                 result = DecoderResult.available(new Web3DataDecoder(proxyDetector, abiProvider, logging,
                         new FourByteSignatureProvider(api), detectedAbiStore));
             }

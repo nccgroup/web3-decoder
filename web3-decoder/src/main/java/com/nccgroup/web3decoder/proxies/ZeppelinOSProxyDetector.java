@@ -1,6 +1,7 @@
 package com.nccgroup.web3decoder.proxies;
 
 import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -8,6 +9,7 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.web3j.utils.Numeric;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -20,10 +22,16 @@ public class ZeppelinOSProxyDetector implements IProxyDetector {
 
     private final MontoyaApi montoyaApi;
     private final String jsonRpcUrl;
+    private final List<HttpHeader> originHeaders;
 
     public ZeppelinOSProxyDetector(MontoyaApi montoyaApi, String jsonRpcUrl) {
+        this(montoyaApi, jsonRpcUrl, List.of());
+    }
+
+    public ZeppelinOSProxyDetector(MontoyaApi montoyaApi, String jsonRpcUrl, List<HttpHeader> originHeaders) {
         this.montoyaApi = montoyaApi;
         this.jsonRpcUrl = jsonRpcUrl;
+        this.originHeaders = originHeaders == null ? List.of() : originHeaders;
     }
 
     @Override
@@ -42,6 +50,7 @@ public class ZeppelinOSProxyDetector implements IProxyDetector {
                 .withMethod("POST")
                 .withHeader("Content-Type", "application/json")
                 .withBody(requestBody);
+        httpRequest = ProxyDetector.withForwardedHeaders(httpRequest, originHeaders);
 
         HttpRequestResponse httpRequestResponse = montoyaApi.http().sendRequest(httpRequest);
         HttpResponse httpResponse = httpRequestResponse.response();
