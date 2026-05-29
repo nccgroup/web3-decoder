@@ -123,8 +123,7 @@ public class CachedAbisListPanel extends JPanel implements AbiEditorPanel.AbiSav
         // Selection Listener for Cached ABIs Table
         cachedAbisTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
-                boolean isSelected = cachedAbisTable.getSelectedRow() != -1;
-                removeAbiButton.setEnabled(isSelected);
+                removeAbiButton.setEnabled(cachedAbisTable.getSelectedRowCount() > 0);
                 displaySelectedAbi();
             }
         });
@@ -362,34 +361,46 @@ public class CachedAbisListPanel extends JPanel implements AbiEditorPanel.AbiSav
     }
 
     /**
-     * Removes the selected ABI from the cache.
+     * Removes every selected ABI from the cache.
      */
     private void removeSelectedAbi() {
-        int selectedRow = cachedAbisTable.getSelectedRow();
-        if (selectedRow == -1) {
+        int[] selectedRows = cachedAbisTable.getSelectedRows();
+        if (selectedRows.length == 0) {
             JOptionPane.showMessageDialog(this, "Please select an ABI to remove.", "No Selection", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        int modelRow = cachedAbisTable.convertRowIndexToModel(selectedRow);
-        CachedAbis.ABIEntry entry = cachedAbisTableModel.getAbiEntryAt(modelRow);
-
-        if (entry != null) {
-            int confirm = JOptionPane.showConfirmDialog(this, "Are you sure you want to remove the selected ABI?", "Confirm Removal", JOptionPane.YES_NO_OPTION);
-            if (confirm == JOptionPane.YES_OPTION) {
-                cachedAbis.removeAbi(entry.getChainId(), entry.getContractAddress());
-
-                // Reload the cached ABIs table
-                loadData();
-
-                JOptionPane.showMessageDialog(this, "ABI removed successfully.", "Success", JOptionPane.INFORMATION_MESSAGE);
-                api.logging().logToOutput("Removed cached ABI for contract: " + entry.getContractAddress() + " on chain ID: " + entry.getChainId() + ".");
-
-                // Clear the ABI editor
-                if (abiSelectionListener != null) {
-                    abiSelectionListener.onAbiSelected(-1, null, "");
-                }
+        // Snapshot entries before mutating the model so view-row → model-row indices stay valid.
+        java.util.List<CachedAbis.ABIEntry> toRemove = new java.util.ArrayList<>(selectedRows.length);
+        for (int viewRow : selectedRows) {
+            int modelRow = cachedAbisTable.convertRowIndexToModel(viewRow);
+            CachedAbis.ABIEntry entry = cachedAbisTableModel.getAbiEntryAt(modelRow);
+            if (entry != null) {
+                toRemove.add(entry);
             }
+        }
+        if (toRemove.isEmpty()) return;
+
+        String confirmMsg = toRemove.size() == 1
+                ? "Are you sure you want to remove the selected ABI?"
+                : "Are you sure you want to remove " + toRemove.size() + " selected ABIs?";
+        int confirm = JOptionPane.showConfirmDialog(this, confirmMsg, "Confirm Removal", JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) return;
+
+        for (CachedAbis.ABIEntry entry : toRemove) {
+            cachedAbis.removeAbi(entry.getChainId(), entry.getContractAddress());
+            api.logging().logToOutput("Removed cached ABI for contract: " + entry.getContractAddress() + " on chain ID: " + entry.getChainId() + ".");
+        }
+
+        loadData();
+
+        String doneMsg = toRemove.size() == 1
+                ? "ABI removed successfully."
+                : toRemove.size() + " ABIs removed successfully.";
+        JOptionPane.showMessageDialog(this, doneMsg, "Success", JOptionPane.INFORMATION_MESSAGE);
+
+        if (abiSelectionListener != null) {
+            abiSelectionListener.onAbiSelected(-1, null, "");
         }
     }
 

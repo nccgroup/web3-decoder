@@ -93,8 +93,7 @@ public class DetectedAbisListPanel extends JPanel {
 
         table.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
-                boolean isSelected = table.getSelectedRow() != -1;
-                removeButton.setEnabled(isSelected);
+                removeButton.setEnabled(table.getSelectedRowCount() > 0);
                 fireSelection();
             }
         });
@@ -156,21 +155,37 @@ public class DetectedAbisListPanel extends JPanel {
     }
 
     private void removeSelected() {
-        int selectedRow = table.getSelectedRow();
-        if (selectedRow == -1) return;
-        int modelRow = table.convertRowIndexToModel(selectedRow);
-        DetectedAbiStore.Entry entry = tableModel.entryAt(modelRow);
-        if (entry == null) return;
-        int confirm = JOptionPane.showConfirmDialog(this,
-                "Remove the selected detected ABI from the pool?",
-                "Confirm Removal", JOptionPane.YES_NO_OPTION);
-        if (confirm == JOptionPane.YES_OPTION) {
+        int[] selectedRows = table.getSelectedRows();
+        if (selectedRows.length == 0) return;
+
+        // Snapshot entries before mutating the model so row indices stay valid.
+        java.util.List<DetectedAbiStore.Entry> toRemove = new java.util.ArrayList<>(selectedRows.length);
+        for (int viewRow : selectedRows) {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            DetectedAbiStore.Entry entry = tableModel.entryAt(modelRow);
+            if (entry != null) {
+                toRemove.add(entry);
+            }
+        }
+        if (toRemove.isEmpty()) return;
+
+        String confirmMsg = toRemove.size() == 1
+                ? "Remove the selected detected ABI from the pool?"
+                : "Remove " + toRemove.size() + " selected detected ABIs from the pool?";
+        int confirm = JOptionPane.showConfirmDialog(this, confirmMsg, "Confirm Removal", JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) return;
+
+        boolean changed = false;
+        for (DetectedAbiStore.Entry entry : toRemove) {
             if (store.remove(entry.abi().fingerprint())) {
                 api.logging().logToOutput("Removed detected ABI " + entry.abi().fingerprint());
-                loadData();
-                if (selectionListener != null) {
-                    selectionListener.onDetectedAbiSelected(null, null, "");
-                }
+                changed = true;
+            }
+        }
+        if (changed) {
+            loadData();
+            if (selectionListener != null) {
+                selectionListener.onDetectedAbiSelected(null, null, "");
             }
         }
     }
