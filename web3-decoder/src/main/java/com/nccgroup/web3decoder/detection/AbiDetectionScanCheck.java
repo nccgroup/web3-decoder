@@ -231,6 +231,28 @@ public final class AbiDetectionScanCheck implements PassiveScanCheck {
                 .replace(">", "&gt;");
     }
 
+    /**
+     * Builds the canonical "Solidity contract ABI detected" audit issue for a set of
+     * newly-stored ABIs. Exposed so detection paths outside the scanner (e.g. the
+     * {@link AbiDetectionHttpHandler}) can raise the same issue via
+     * {@code api.siteMap().add(issue)}.
+     */
+    public static AuditIssue buildAuditIssue(List<DetectedAbi> newlyAdded, String sourceUrl,
+                                             HttpRequestResponse baseRequestResponse) {
+        IssueContext ctx = new IssueContext(
+                ISSUE_NAME,
+                buildDetail(newlyAdded),
+                "",
+                sourceUrl,
+                AuditIssueSeverity.INFORMATION,
+                AuditIssueConfidence.CERTAIN,
+                ISSUE_BACKGROUND,
+                "",
+                AuditIssueSeverity.INFORMATION,
+                baseRequestResponse);
+        return defaultIssueFactory(newlyAdded, ctx);
+    }
+
     private static AuditIssue defaultIssueFactory(List<DetectedAbi> abis, IssueContext ctx) {
         return AuditIssue.auditIssue(
                 ctx.name(),

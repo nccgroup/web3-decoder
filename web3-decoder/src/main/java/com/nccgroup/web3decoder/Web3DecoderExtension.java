@@ -1,5 +1,6 @@
 package com.nccgroup.web3decoder;
 
+import com.nccgroup.web3decoder.detection.AbiDetectionHttpHandler;
 import com.nccgroup.web3decoder.detection.AbiDetectionScanCheck;
 import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
@@ -30,6 +31,10 @@ public class Web3DecoderExtension implements BurpExtension
         api.userInterface().registerHttpResponseEditorProvider(web3EditorTabProvider);
         api.http().registerHttpHandler(
                 new com.nccgroup.web3decoder.annotation.Web3HistoryAnnotator(api, config, detectedAbiStore));
+        // Detect ABIs on every response — covers cases where Burp's Live Audit
+        // deduplicates identical requests and would otherwise skip the scan check
+        // (e.g. after manually deleting an entry from the Detected ABIs panel).
+        api.http().registerHttpHandler(new AbiDetectionHttpHandler(api, detectedAbiStore));
         api.scanner().registerPassiveScanCheck(
                 new AbiDetectionScanCheck(detectedAbiStore, api.logging()),
                 ScanCheckType.PER_REQUEST);
