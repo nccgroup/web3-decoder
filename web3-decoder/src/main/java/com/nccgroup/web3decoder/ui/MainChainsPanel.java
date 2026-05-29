@@ -22,6 +22,7 @@ public class MainChainsPanel extends JPanel {
 
     private final ChainsListPanel chainsListPanel;
     private final CachedAbisListPanel cachedAbisListPanel;
+    private final DetectedAbisListPanel detectedAbisListPanel;
     private final AbiEditorPanel abiEditorPanel;
     private final CalldataCodecPanel calldataCodecPanel;
 
@@ -43,6 +44,8 @@ public class MainChainsPanel extends JPanel {
         // Initialize sub-panels
         this.chainsListPanel = new ChainsListPanel(api, config);
         this.cachedAbisListPanel = new CachedAbisListPanel(api, config, cachedAbis);
+        this.detectedAbisListPanel = detectedAbiStore == null
+                ? null : new DetectedAbisListPanel(api, detectedAbiStore);
         this.abiEditorPanel = new AbiEditorPanel(api);
         this.calldataCodecPanel = new CalldataCodecPanel(api, config, cachedAbis, detectedAbiStore);
 
@@ -61,6 +64,7 @@ public class MainChainsPanel extends JPanel {
     // Method to refresh the cached ABIs list
     private void refreshCachedAbisList() {
         cachedAbisListPanel.loadData();
+        if (detectedAbisListPanel != null) detectedAbisListPanel.loadData();
     }
 
 
@@ -82,7 +86,16 @@ public class MainChainsPanel extends JPanel {
 
         JPanel leftPanel = new JPanel(new GridLayout(2, 1));
         leftPanel.add(createTitledPanel("Chains Management", chainsListPanel));
-        leftPanel.add(createTitledPanel("Cached ABIs", cachedAbisListPanel));
+        if (detectedAbisListPanel != null) {
+            JSplitPane abisSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                    createTitledPanel("Cached ABIs", cachedAbisListPanel),
+                    createTitledPanel("Detected ABIs", detectedAbisListPanel));
+            abisSplit.setResizeWeight(0.5);
+            abisSplit.setContinuousLayout(true);
+            leftPanel.add(abisSplit);
+        } else {
+            leftPanel.add(createTitledPanel("Cached ABIs", cachedAbisListPanel));
+        }
 
         JPanel rightPanel = new JPanel(new GridLayout(2, 1));
         rightPanel.add(createTitledPanel("ABI Editor", abiEditorPanel));
@@ -98,6 +111,15 @@ public class MainChainsPanel extends JPanel {
             abiEditorPanel.setAbi(chainId, contractAddress, abi);
             calldataCodecPanel.setContext(chainId, contractAddress, abi);
         });
+        if (detectedAbisListPanel != null) {
+            detectedAbisListPanel.setSelectionListener((fingerprint, firstSeenUrl, abi) -> {
+                if (fingerprint == null) {
+                    abiEditorPanel.setAbi(-1, null, "");
+                } else {
+                    abiEditorPanel.setDetectedAbi(fingerprint, firstSeenUrl, abi);
+                }
+            });
+        }
         abiEditorPanel.setAbiSaveListener(cachedAbisListPanel);
     }
 

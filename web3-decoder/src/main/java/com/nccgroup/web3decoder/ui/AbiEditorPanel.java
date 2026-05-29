@@ -111,6 +111,26 @@ public class AbiEditorPanel extends JPanel {
     }
 
     /**
+     * Show a detected ABI in read-only mode (no chain/address context to save against).
+     * Header label describes the origin so the user can see what they're looking at.
+     */
+    public void setDetectedAbi(String fingerprint, String firstSeenUrl, String abi) {
+        this.currentChainId = -1;
+        this.currentContractAddress = null;
+        String formattedAbi = formatJson(abi);
+        abiEditor.setContents(ByteArray.byteArray(formattedAbi.getBytes()));
+        abiEditor.setEditable(false);
+        saveButton.setEnabled(false);
+        String shortFp = fingerprint == null || fingerprint.length() < 12
+                ? String.valueOf(fingerprint)
+                : fingerprint.substring(0, 12) + "…";
+        String urlSuffix = (firstSeenUrl == null || firstSeenUrl.isEmpty())
+                ? ""
+                : " (from " + firstSeenUrl + ")";
+        chainAndContractLabel.setText("Detected ABI: " + shortFp + urlSuffix);
+    }
+
+    /**
      * Saves the edited ABI.
      */
     private void saveAbi() {

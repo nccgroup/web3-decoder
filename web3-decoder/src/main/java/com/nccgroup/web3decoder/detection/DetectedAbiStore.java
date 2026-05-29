@@ -149,6 +149,50 @@ public final class DetectedAbiStore {
         return abis.size();
     }
 
+    /** A snapshot of one stored entry with its persisted metadata (URL + timestamp). */
+    public static final class Entry {
+        private final DetectedAbi abi;
+        private final String firstSeenUrl;
+        private final long firstSeenAt;
+
+        public Entry(DetectedAbi abi, String firstSeenUrl, long firstSeenAt) {
+            this.abi = abi;
+            this.firstSeenUrl = firstSeenUrl;
+            this.firstSeenAt = firstSeenAt;
+        }
+
+        public DetectedAbi abi() { return abi; }
+        public String firstSeenUrl() { return firstSeenUrl; }
+        public long firstSeenAt() { return firstSeenAt; }
+    }
+
+    /** Snapshot of every stored ABI with its persisted metadata. FIFO-ordered (oldest
+     *  first), matching the in-memory insertion order used for eviction. */
+    public synchronized List<Entry> snapshot() {
+        List<Entry> result = new ArrayList<>(abis.size());
+        for (DetectedAbi abi : abis.values()) {
+            PersistedObject entry = root.getChildObject(abi.fingerprint());
+            String url = "";
+            long at = 0L;
+            if (entry != null) {
+                String s = entry.getString("firstSeenUrl");
+                if (s != null) url = s;
+                Long t = entry.getLong("firstSeenAt");
+                if (t != null) at = t;
+            }
+            result.add(new Entry(abi, url, at));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Remove the entry identified by {@code fingerprint} from both the in-memory
+     *  index and persistence. @return true if an entry was removed. */
+    public synchronized boolean remove(String fingerprint) {
+        if (fingerprint == null || !abis.containsKey(fingerprint)) return false;
+        removeInternal(fingerprint);
+        return true;
+    }
+
     private void removeInternal(String fingerprint) {
         DetectedAbi abi = abis.remove(fingerprint);
         if (abi != null) {
