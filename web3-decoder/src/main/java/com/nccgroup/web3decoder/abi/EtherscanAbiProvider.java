@@ -170,6 +170,14 @@ public class EtherscanAbiProvider implements IAbiProvider {
     }
 
     private JSONObject executeGet(HttpService service, String pathAndQuery) {
+        try {
+            EtherscanRateLimiter.getInstance().acquire();
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            logging.logToError("Interrupted while waiting for Etherscan rate limiter on " + service.host() + pathAndQuery);
+            return null;
+        }
+
         HttpRequest request = HttpRequest.httpRequest(
                 service,
                 "GET " + pathAndQuery + " HTTP/1.1\r\nHost: " + service.host() + "\r\n\r\n"
