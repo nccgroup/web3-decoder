@@ -9,11 +9,13 @@ import burp.api.montoya.scanner.audit.issues.AuditIssueConfidence;
 import burp.api.montoya.scanner.audit.issues.AuditIssueSeverity;
 import burp.api.montoya.scanner.scancheck.PassiveScanCheck;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
  * Passive scan check that detects Solidity ABIs embedded in HTTP response bodies,
@@ -131,20 +133,102 @@ public final class AbiDetectionScanCheck implements PassiveScanCheck {
         return ConsolidationAction.KEEP_EXISTING;
     }
 
-    private static String buildDetail(List<DetectedAbi> newlyAdded) {
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    static String buildDetail(List<DetectedAbi> newlyAdded) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Detected ").append(newlyAdded.size())
-                .append(" new Solidity ABI(s) in this response:\n\n");
+        sb.append("<p>Detected <b>").append(newlyAdded.size())
+                .append("</b> new Solidity contract ABI(s) in this response. ")
+                .append("They are now available to decode matching JSON-RPC traffic ")
+                .append("(<code>decodeSource: \"detected\"</code>).</p>");
+
+        int idx = 1;
         for (DetectedAbi abi : newlyAdded) {
-            sb.append("- Fingerprint: ").append(abi.fingerprint()).append("\n");
-            sb.append("  Selectors (")
-                    .append(abi.selectors().size()).append("): ")
-                    .append(abi.selectors().stream().limit(8).collect(Collectors.joining(", ")));
-            if (abi.selectors().size() > 8) sb.append(", ...");
-            sb.append("\n");
+            renderAbi(sb, idx++, abi);
         }
-        sb.append("\nThese ABIs are now available to decode matching JSON-RPC traffic.");
         return sb.toString();
+    }
+
+    /** Render a single ABI as an HTML section: header with counts, then grouped
+     *  lists of functions/events/errors with canonical signature → selector. */
+    @SuppressWarnings("unchecked")
+    private static void renderAbi(StringBuilder sb, int idx, DetectedAbi abi) {
+        List<Map<String, Object>> entries;
+        try {
+            entries = MAPPER.readValue(abi.canonicalJson(), List.class);
+        } catch (Exception e) {
+            // Canonical JSON is produced by the validator and should always parse;
+            // fall back to fingerprint-only on the off-chance it doesn't.
+            sb.append("<h4>ABI ").append(idx).append("</h4>");
+            sb.append("<p><small>Fingerprint: <code>").append(abi.fingerprint()).append("</code></small></p>");
+            return;
+        }
+
+        List<Map<String, Object>> functions = new ArrayList<>();
+        List<Map<String, Object>> events = new ArrayList<>();
+        List<Map<String, Object>> errors = new ArrayList<>();
+        int constructors = 0;
+        int fallbacks = 0;
+        int receives = 0;
+        for (Map<String, Object> entry : entries) {
+            String type = String.valueOf(entry.get("type"));
+            switch (type) {
+                case "function" -> functions.add(entry);
+                case "event" -> events.add(entry);
+                case "error" -> errors.add(entry);
+                case "constructor" -> constructors++;
+                case "fallback" -> fallbacks++;
+                case "receive" -> receives++;
+                default -> { /* ignored */ }
+            }
+        }
+
+        sb.append("<h4>ABI ").append(idx).append(" — ");
+        List<String> counts = new ArrayList<>();
+        if (!functions.isEmpty()) counts.add(functions.size() + " function" + (functions.size() == 1 ? "" : "s"));
+        if (!events.isEmpty())    counts.add(events.size()    + " event"    + (events.size()    == 1 ? "" : "s"));
+        if (!errors.isEmpty())    counts.add(errors.size()    + " error"    + (errors.size()    == 1 ? "" : "s"));
+        if (constructors > 0)     counts.add(constructors     + " constructor" + (constructors == 1 ? "" : "s"));
+        if (fallbacks > 0)        counts.add(fallbacks        + " fallback");
+        if (receives > 0)         counts.add(receives         + " receive");
+        sb.append(String.join(", ", counts)).append("</h4>");
+
+        sb.append("<p><small>Fingerprint: <code>").append(abi.fingerprint()).append("</code></small></p>");
+
+        renderEntryList(sb, "Functions", functions, true);
+        renderEntryList(sb, "Events",    events,    false);
+        renderEntryList(sb, "Errors",    errors,    true);
+    }
+
+    private static void renderEntryList(StringBuilder sb, String title,
+                                        List<Map<String, Object>> entries, boolean withSelector) {
+        if (entries.isEmpty()) return;
+        sb.append("<p><b>").append(title).append("</b></p><ul>");
+        for (Map<String, Object> entry : entries) {
+            String signature;
+            try {
+                signature = AbiSelectorBuilder.canonicalSignature(entry);
+            } catch (Exception e) {
+                signature = String.valueOf(entry.get("name")) + "(?)";
+            }
+            sb.append("<li><code>").append(escapeHtml(signature)).append("</code>");
+            if (withSelector) {
+                try {
+                    String selector = AbiSelectorBuilder.selectorFor(entry);
+                    sb.append(" &rarr; <code>").append(selector).append("</code>");
+                } catch (Exception ignored) {
+                    // skip selector if computation fails
+                }
+            }
+            sb.append("</li>");
+        }
+        sb.append("</ul>");
+    }
+
+    private static String escapeHtml(String s) {
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
     }
 
     private static AuditIssue defaultIssueFactory(List<DetectedAbi> abis, IssueContext ctx) {

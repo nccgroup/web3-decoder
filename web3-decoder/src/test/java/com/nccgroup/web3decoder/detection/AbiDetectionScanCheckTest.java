@@ -84,6 +84,24 @@ class AbiDetectionScanCheckTest {
     }
 
     @Test
+    void detailListsFunctionSignaturesAndSelectors() {
+        // ERC-20 balanceOf — known selector 0x70a08231
+        String body = "[{type:\"function\",name:\"balanceOf\","
+                + "inputs:[{name:\"owner\",type:\"address\"}],"
+                + "outputs:[{name:\"\",type:\"uint256\"}],"
+                + "stateMutability:\"view\"}]";
+        when(store.saveIfNew(any(), anyString())).thenReturn(true);
+        check.doCheck(mockRequestResponse(body));
+        assertNotNull(capturedDetail);
+        assertTrue(capturedDetail.contains("balanceOf(address)"),
+                "detail should show canonical signature, got: " + capturedDetail);
+        assertTrue(capturedDetail.contains("0x70a08231"),
+                "detail should show selector, got: " + capturedDetail);
+        assertTrue(capturedDetail.contains("Functions"),
+                "detail should label the Functions section, got: " + capturedDetail);
+    }
+
+    @Test
     void alreadyKnownAbiProducesNoIssue() {
         String body = "[{type:\"function\",name:\"foo\",inputs:[],outputs:[],stateMutability:\"view\"}]";
         when(store.saveIfNew(any(), anyString())).thenReturn(false);
