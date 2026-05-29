@@ -21,6 +21,7 @@ mindmap
       Local cache
       Bundled ABIs
       Etherscan v2 + legacy
+      Passive detection
       4byte fallback
     Proxy awareness
       ERC1967
@@ -31,6 +32,7 @@ mindmap
     Management UI
       Chains + API keys
       Cached ABIs
+      Detected ABIs
       ABI editor
 ```
 
@@ -58,7 +60,7 @@ JSON-RPC method; the response tab requires a decodable `eth_call` request **and*
 - Each batch entry reports a `status` — `decoded`, `skipped`, or `error` — with a
   `reason` when it isn't decoded (e.g. *"Method is not eth_call."*).
 - Output includes the resolved `decodeSource` (`cache` / `builtin` / `etherscan` /
-  `4byte`) and proxy metadata when applicable.
+  `detected` / `4byte`) and proxy metadata when applicable.
 
 *Implemented in:* `Web3RequestContextDecoder.decodeAndStore`, `Web3DataDecoder.decodeInput`,
 `ABIInputDecoder.decodeInput`.
@@ -108,12 +110,66 @@ Resolution priority (see the flowchart in [ARCHITECTURE.md](ARCHITECTURE.md#3-ab
 3. **Block explorer** (`EtherscanAbiProvider`) — Etherscan **v2** multichain endpoint
    (`api.etherscan.io/v2/api?chainid=…`), falling back to the chain's legacy `/api`
    host when v2 doesn't support the chain. Explorer hits are cached automatically.
+4. **Detected ABI pool** (`DetectedAbiStore` via `Web3DataDecoder`) — see §6.
+5. **4byte fallback** — see §7.
+
+Steps 1–3 are chain-scoped; steps 4–5 are chain-agnostic. When `eth_chainId` can't be
+determined, `Web3RequestContextDecoder` builds a decoder with no `AbiProvider` and goes
+straight to steps 4–5 rather than refusing to decode.
 
 The source that produced an ABI is tracked and surfaced as `decodeSource`.
 
 *Implemented in:* `abi/AbiProvider` and its `IAbiProvider` implementations.
 
-## 6. 4byte fallback decoding
+## 6. Passive ABI detection
+
+A Burp **PassiveScanCheck** (`AbiDetectionScanCheck`, registered as
+`ScanCheckType.PER_REQUEST`) inspects every audited HTTP response body and extracts
+embedded Solidity ABIs. The pipeline has four stages, each unit-tested in isolation:
+
+1. **Token scan** — fixed-needle search for `stateMutability:"` / `internalType:"` (plus
+   the strict-JSON `"stateMutability":"` / `"internalType":"` shapes) returns candidate
+   offsets. No regex, O(N) per body.
+2. **Boundary extraction** — string-aware, depth-tracking walk left from each hit to the
+   **outermost** enclosing `[{...}]` array. Walks past inner sub-arrays
+   (`inputs:[{...}]`, `components:[{...}]`) using bracket-depth so we don't lock onto
+   them by accident.
+3. **Normalization** — Jackson lenient parse (`ALLOW_UNQUOTED_FIELD_NAMES`,
+   `ALLOW_SINGLE_QUOTES`, `ALLOW_TRAILING_COMMA`) with a preprocess pass that translates
+   minified `!0` / `!1` to JSON `true` / `false`. Re-serialises with sorted keys so two
+   logically-equal ABIs produce byte-identical canonical strings.
+4. **Validation** — array of objects, every entry has a `type` from the closed vocabulary
+   (`function|constructor|event|fallback|receive|error`), and for `function` entries the
+   4-byte selector is computed via `AbiSelectorBuilder`. The canonical JSON's SHA-256
+   becomes the **fingerprint** used for dedup.
+
+Validated ABIs are persisted in **`DetectedAbiStore`** (under `extensionData()`, so the
+pool is **project-scoped** like `CachedAbis`). The store keeps an in-memory
+`selector → fingerprint` index for O(1) decode-time lookups, enforces a 1024-entry
+capacity cap with FIFO eviction, and exposes `snapshot()` / `remove(fingerprint)` for the
+UI to read and edit.
+
+When a response introduces at least one previously-unknown ABI, an informational
+**audit issue** is raised — `"Solidity contract ABI detected"` — whose detail lists every
+function with its canonical signature and 4-byte selector, plus the events and errors:
+
+```
+ABI 1 — 24 functions, 7 events, 3 errors
+  Fingerprint: a1b2c3d4e5f6…
+  Functions
+    balanceOf(address)            → 0x70a08231
+    transfer(address,uint256)     → 0xa9059cbb
+    ...
+```
+
+The decoder consults the pool **after** the chain-scoped providers (cache → builtin →
+etherscan) and **before** the 4byte fallback. Hits are tagged `decodeSource: "detected"`.
+
+*Implemented in:* `detection/AbiDetectionScanCheck`, `detection/AbiDetectionPipeline`,
+`detection/AbiTokenScanner`, `detection/AbiBoundaryExtractor`, `detection/AbiNormalizer`,
+`detection/AbiValidator`, `detection/DetectedAbiStore`, `detection/AbiSelectorBuilder`.
+
+## 7. 4byte fallback decoding
 
 When no ABI can be found, the selector is looked up against
 `api.4byte.sourcify.dev`. Candidate signatures are ordered with
@@ -122,7 +178,7 @@ verified-contract matches first, a **synthetic ABI** is generated from each cand
 
 *Implemented in:* `abi/FourByteSignatureProvider`, `Web3DataDecoder.decodeWithFourByte`.
 
-## 7. Proxy-aware decoding
+## 8. Proxy-aware decoding
 
 For delegating proxies, the extension reads the implementation address from a known
 storage slot via `eth_getStorageAt` and decodes against the **implementation's** ABI
@@ -140,7 +196,7 @@ Decoded output is annotated with `isProxy`, `proxyTarget`, `implementationAddres
 *Implemented in:* `proxies/ProxyDetector`, `ERC1967ProxyDetector`,
 `ZeppelinOSProxyDetector`; consumed by `Web3DataDecoder`.
 
-## 8. Multicall recursive decoding
+## 9. Multicall recursive decoding
 
 Recognizes the six common Multicall3 aggregate variants and recursively decodes the
 inner calls they bundle:
@@ -158,7 +214,7 @@ inner calls they bundle:
 *Implemented in:* `decoder/MulticallRecursiveDecoder`,
 `Web3ResponseEditor.enrichMulticallReturnData`.
 
-## 9. Chain & explorer management UI
+## 10. Chain & explorer management UI
 
 - Add / edit / remove chain definitions (chain id, name, explorer host).
 - Per-chain explorer API key, plus a **shared Etherscan-family key** used when a chain
@@ -170,16 +226,31 @@ inner calls they bundle:
 *Implemented in:* `ui/ChainsListPanel`, `persistence/ExtensionConfig`,
 `persistence/ChainInfo`.
 
-## 10. Cached ABI management UI
+## 11. Cached & Detected ABI management UI
+
+The bottom-left slot of the **Web3** suite tab is split into two side-by-side lists.
+
+**Cached ABIs** (left):
 
 - Add a cached ABI manually (paste JSON, validated) or fetch it from the configured
   explorer (async, off-EDT).
 - Remove cached entries.
 - Open a cached ABI in the editor, validate it, and save updates back to the cache.
 
-*Implemented in:* `ui/CachedAbisListPanel`, `ui/AbiEditorPanel`, `persistence/CachedAbis`.
+**Detected ABIs** (right):
 
-## 11. Standalone Calldata Codec panel
+- Every entry the passive scanner has accumulated, with a short fingerprint, function
+  count, and the URL the ABI was first seen at.
+- Click a row to view the ABI JSON read-only in the shared ABI editor. The editor header
+  reads `Detected ABI: <short-fingerprint> (from <first-seen-url>)` and the Save button
+  stays disabled — detected ABIs aren't tied to a chain+address pair.
+- Remove unwanted entries from the pool (e.g. obvious false positives).
+
+*Implemented in:* `ui/CachedAbisListPanel`, `ui/DetectedAbisListPanel`,
+`ui/AbiEditorPanel` (`setAbi` / `setDetectedAbi`), `persistence/CachedAbis`,
+`detection/DetectedAbiStore`.
+
+## 12. Standalone Calldata Codec panel
 
 - Decode calldata given chain id + contract address context.
 - Optional RPC URL enables proxy-aware decoding in the standalone tool.
@@ -187,7 +258,7 @@ inner calls they bundle:
 
 *Implemented in:* `ui/CalldataCodecPanel`.
 
-## 12. Raw transaction decoding (`eth_sendRawTransaction`)
+## 13. Raw transaction decoding (`eth_sendRawTransaction`)
 
 Decodes the single signed-transaction hex carried in `eth_sendRawTransaction`
 `params[0]`. The Web3 Request tab shows a `transaction` envelope — `txType`

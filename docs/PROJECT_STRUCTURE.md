@@ -26,8 +26,10 @@ web3_decoder_2/
         │   │   ├── Web3ResponseEditor.java          # "Web3 Response" tab
         │   │   ├── Web3RequestContextDecoder.java   # Headless decode orchestration
         │   │   ├── RequestContextStore.java         # Request→response context bridge
-        │   │   ├── abi/                             # ABI resolution
+        │   │   ├── abi/                             # ABI resolution (chain-scoped chain)
+        │   │   ├── annotation/                      # HTTP-handler history-row annotator
         │   │   ├── decoder/                         # Decode/encode core
+        │   │   ├── detection/                      # Passive ABI detection (scan check, pool)
         │   │   ├── proxies/                         # Proxy detection
         │   │   ├── persistence/                     # Config + caches
         │   │   ├── ui/                              # Swing panels (Web3 suite tab)
@@ -50,21 +52,26 @@ graph LR
     ROOT["web3decoder<br/>(entry + editors + orchestration)"]
     ABI["web3decoder.abi<br/>(ABI resolution)"]
     DEC["web3decoder.decoder<br/>(encode/decode core)"]
+    DET["web3decoder.detection<br/>(passive ABI detection + pool)"]
     PROX["web3decoder.proxies<br/>(proxy detection)"]
     PERS["web3decoder.persistence<br/>(config + caches)"]
     UI["web3decoder.ui<br/>(suite-tab Swing panels)"]
 
     ROOT --> DEC
     ROOT --> ABI
+    ROOT --> DET
     ROOT --> PROX
     ROOT --> PERS
     UI --> DEC
     UI --> ABI
+    UI --> DET
     UI --> PROX
     UI --> PERS
     DEC --> ABI
+    DEC --> DET
     DEC --> PROX
     ABI --> PERS
+    DET --> PERS
 ```
 
 ### `com.nccgroup.web3decoder` (root)
@@ -82,7 +89,7 @@ graph LR
 
 | File | Responsibility |
 |------|----------------|
-| `Web3DataDecoder` | Per-call orchestration: proxy → ABI source → decode, with 4byte fallback. |
+| `Web3DataDecoder` | Per-call orchestration: proxy → ABI source → decode, with detected-pool and 4byte fallbacks. Tolerates a null `AbiProvider` for chain-agnostic decode. |
 | `ABIInputDecoder` | web3j-backed engine: selector hashing, type mapping, input/output decode, encode. Has a CLI `main()`. |
 | `MulticallRecursiveDecoder` | Detects/decodes the six Multicall3 aggregate variants recursively. |
 
@@ -96,6 +103,20 @@ graph LR
 | `BuiltinAbiProvider` | Serves bundled ABIs (Multicall3 at its canonical address). |
 | `EtherscanAbiProvider` | Etherscan **v2** multichain fetch with legacy `/api` fallback + support cache. |
 | `FourByteSignatureProvider` | 4byte selector lookup + synthetic-ABI generation. |
+
+### `com.nccgroup.web3decoder.detection`
+
+| File | Responsibility |
+|------|----------------|
+| `AbiDetectionScanCheck` | Burp `PassiveScanCheck` registered as `PER_REQUEST`. Runs the pipeline on every audited response and raises a Solidity-ABI-detected audit issue per response that introduces a new ABI. |
+| `AbiDetectionPipeline` | Stateless facade: body → tokens → boundaries → normalize → validate → deduplicated list of `DetectedAbi`. |
+| `AbiTokenScanner` | Fixed-needle search over the body. Returns ascending byte offsets of candidate ABI internals. |
+| `AbiBoundaryExtractor` | String-aware, depth-tracking walk to the outermost enclosing `[{...}]` array of each hit. Computes the body's `inString` bitmap once and reuses it across all hits. |
+| `AbiNormalizer` | Jackson lenient parse with minified `!0`/`!1` → `true`/`false` preprocessing, re-serialised as sorted-keys canonical JSON. |
+| `AbiValidator` | Type-vocabulary check, content fingerprint (SHA-256 of canonical JSON), and selector list extracted via `AbiSelectorBuilder`. |
+| `AbiSelectorBuilder` | Shared canonical-signature + 4-byte selector logic. Extracted from `ABIInputDecoder` so both decoder and validator reuse one implementation. |
+| `DetectedAbi` | Immutable value object: fingerprint, canonical JSON, selectors. Equality and hash are fingerprint-only. |
+| `DetectedAbiStore` | Project-scoped persistence over Burp `PersistedObject` (`extensionData → detected_ABIs`). Maintains an in-memory selector→fingerprint index, FIFO eviction at capacity, and exposes `saveIfNew` / `findBySelector` / `snapshot` / `remove`. |
 
 ### `com.nccgroup.web3decoder.proxies`
 
@@ -114,14 +135,22 @@ graph LR
 | `ChainInfo` | Jackson POJO: `chainId`, `name`, `explorer`, `explorerAPIKey`. |
 | `CachedAbis` | ABI cache over Burp `PersistedObject`, keyed `chainId_address`. |
 
+### `com.nccgroup.web3decoder.annotation`
+
+| File | Responsibility |
+|------|----------------|
+| `Web3HistoryAnnotator` | `HttpHandler` that annotates Burp's Proxy/HTTP history rows with the decoded Web3 function name (synchronously, before the handler returns). Also threads the shared `DetectedAbiStore` into the context decoder. |
+| `AnnotationNoteBuilder` | Builds the actual annotation string from a decoded request (multicall-aware). |
+
 ### `com.nccgroup.web3decoder.ui`
 
 | File | Responsibility |
 |------|----------------|
-| `MainChainsPanel` | 2×2 dashboard orchestrating the four sub-panels and listener wiring. |
+| `MainChainsPanel` | 2×2 dashboard. The bottom-left slot is a `JSplitPane` of "Cached ABIs" + "Detected ABIs" when a detected pool is wired. |
 | `ChainsListPanel` | Chain CRUD table, per-chain + shared Etherscan API key management. |
 | `CachedAbisListPanel` | Cached-ABI list; add manually or fetch from explorer; remove. |
-| `AbiEditorPanel` | View/edit/save a single ABI (pretty-print on load, minify on save). |
+| `DetectedAbisListPanel` | Detected-ABI list (fingerprint, function count, first-seen URL); open in editor; remove. |
+| `AbiEditorPanel` | View/edit/save a cached ABI (`setAbi`) or view a detected ABI read-only with a context header (`setDetectedAbi`). |
 | `CalldataCodecPanel` | Standalone decode/re-encode tool with optional RPC + proxy + multicall. |
 
 ### `com.nccgroup.web3decoder.ui.editor`
@@ -154,12 +183,18 @@ JUnit 5 + Mockito, under `src/test/java/com/nccgroup/web3_decoder/`:
 | `decoder/ABIInputDecoderRealTransactionsTest` | Decode against captured real-world calldata fixtures. |
 | `decoder/NestedStructOutputDecodeTest` | Nested struct/tuple **output** decoding. |
 | `decoder/MulticallRecursiveDecoderTest` | Multicall variant detection + recursive decode. |
-| `decoder/Web3DataDecoderTest` | Per-call strategy incl. proxy/4byte fallbacks (mocked). |
+| `decoder/Web3DataDecoderTest` | Per-call strategy incl. proxy/detected/4byte fallbacks (mocked). |
 | `abi/FourByteSignatureProviderTest` | Selector lookup + synthetic ABI generation. |
+| `detection/AbiTokenScannerTest` / `AbiBoundaryExtractorTest` / `AbiNormalizerTest` / `AbiValidatorTest` | Per-stage unit tests for the passive detection pipeline. |
+| `detection/AbiSelectorBuilderTest` | Canonical signature / selector calculation. |
+| `detection/AbiDetectionPipelineTest` | Facade integration test, including a real-bundle excerpt fixture. |
+| `detection/DetectedAbiStoreTest` | Persistence + selector index + FIFO eviction + restart-reload semantics. |
+| `detection/AbiDetectionScanCheckTest` | Scan check happy path, dedup contract, audit-issue detail format. |
 | `RequestContextStoreTest` | Context store keying/retrieval semantics. |
 
-Fixtures live in `src/test/resources/` (sample contract ABIs, decoder edge cases, and
-captured real-transaction cases).
+Fixtures live in `src/test/resources/` (sample contract ABIs, decoder edge cases,
+captured real-transaction cases, and a trimmed minified-bundle excerpt for ABI
+detection at `abi-detection/hive-auth-svelte-excerpt.js`).
 
 ## Notes & loose ends
 

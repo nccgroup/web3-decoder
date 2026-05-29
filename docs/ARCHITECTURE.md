@@ -19,8 +19,9 @@ This document describes how the pieces fit together. For the file/package layout
   analyst never opened the request tab first — the response side will decode the
   request on demand to recover the function/ABI identity it needs.
 - **Best-effort ABI resolution.** Try the cheapest, most authoritative source first
-  (local cache), fall back through bundled ABIs, block explorers, and finally a
-  4byte selector lookup that synthesizes an ABI.
+  (local cache), fall back through bundled ABIs, block explorers, a project-scoped
+  pool of ABIs **passively detected** in dapp JS bundles, and finally a 4byte
+  selector lookup that synthesizes an ABI.
 - **Keep the EDT responsive.** All network I/O (chain id lookup, ABI fetch, proxy
   slot reads) runs off the Swing Event Dispatch Thread via `SwingWorker`.
 
@@ -53,7 +54,13 @@ graph TD
     subgraph RESOLVE["Resolution layer"]
         ABIPROV["AbiProvider<br/>(priority chain)"]
         PROXY["ProxyDetector<br/>(slot probes)"]
+        DETSTORE["DetectedAbiStore<br/>(passive-detection pool,<br/>selector index)"]
         FOURBYTE["FourByteSignatureProvider"]
+    end
+
+    subgraph DETECT["Detection layer"]
+        SCAN["AbiDetectionScanCheck<br/>(PassiveScanCheck)"]
+        PIPE["AbiDetectionPipeline<br/>(token / boundary / normalize / validate)"]
     end
 
     subgraph PERSIST["Persistence layer"]
@@ -82,14 +89,19 @@ graph TD
     RESP --> MULTI
     DATA --> ABIPROV
     DATA --> PROXY
+    DATA --> DETSTORE
     DATA --> FOURBYTE
     ABIPROV --> CACHE
     ABIPROV --> EXPL
     PROXY --> NODE
     FOURBYTE --> FB
     CTX --> NODE
+    EXT --> SCAN
+    SCAN --> PIPE
+    SCAN --> DETSTORE
     SUITE --> CONFIG
     SUITE --> CACHE
+    SUITE --> DETSTORE
     SUITE --> DATA
     CONFIG --> CACHE
 ```
@@ -101,9 +113,13 @@ graph TD
 Implements `BurpExtension`. On `initialize(MontoyaApi)` it:
 
 1. Builds the shared `ExtensionConfig` (loads chains + API keys).
-2. Registers a single `Web3EditorTabProvider` as **both** an HTTP request editor
-   provider and an HTTP response editor provider.
-3. Registers the `Web3` suite tab backed by `MainChainsPanel`.
+2. Builds the shared `DetectedAbiStore` (project-scoped pool of passively-discovered ABIs).
+3. Registers a single `Web3EditorTabProvider` as **both** an HTTP request editor
+   provider and an HTTP response editor provider, threading the detected store down.
+4. Registers the `Web3HistoryAnnotator` `HttpHandler` for history-row annotation.
+5. Registers the `AbiDetectionScanCheck` as a passive scan check
+   (`ScanCheckType.PER_REQUEST`).
+6. Registers the `Web3` suite tab backed by `MainChainsPanel`.
 
 ### Presentation layer
 
@@ -153,12 +169,36 @@ exists in the request, never the response.
 ### Resolution layer
 
 - **`AbiProvider`** is a composite that queries sub-providers in priority order
-  (cache → builtin → explorer) and records `lastAbiSource`.
+  (cache → builtin → explorer) and records `lastAbiSource`. Logs the "no explorer
+  configured" notice once per chain so chains without an explorer don't spam.
 - **`ProxyDetector`** is a composite of slot-probe detectors (`ERC1967`,
   `ZeppelinOS`) with a shared cache.
+- **`DetectedAbiStore`** holds ABIs the passive scanner has extracted from response
+  bodies. Keyed by SHA-256 fingerprint, indexed by 4-byte selector for O(1) decode
+  lookup. Persists across Burp restarts via `extensionData()`. Chain-agnostic — the
+  decoder consults it after the chain-scoped chain and before 4byte.
 - **`FourByteSignatureProvider`** is the last resort: it looks a selector up against
   `api.4byte.sourcify.dev` and synthesizes a minimal ABI from the candidate
   signature(s).
+
+### Detection layer
+
+- **`AbiDetectionScanCheck`** implements Burp's `PassiveScanCheck`. For every audited
+  response it runs `AbiDetectionPipeline.detect(body)`, calls
+  `DetectedAbiStore.saveIfNew(...)` on each result, and raises one informational audit
+  issue per response that introduces a new ABI. The issue detail lists every
+  function/event/error with its canonical signature and 4-byte selector.
+- **`AbiDetectionPipeline`** is a stateless facade composing four single-purpose units:
+  - `AbiTokenScanner` — needle search for `stateMutability:"` / `internalType:"` (both
+    unquoted and quoted forms) returns candidate byte offsets.
+  - `AbiBoundaryExtractor` — string-aware, depth-tracking walk left from each hit to
+    the **outermost** enclosing `[{...}]` array. Pre-computes a body-wide `inString`
+    bitmap once per response and shares it across all hits.
+  - `AbiNormalizer` — Jackson lenient parse with a preprocess pass that replaces
+    minified `!0`/`!1` with JSON `true`/`false`; re-serialises with sorted keys so two
+    logically-equal ABIs hash identically.
+  - `AbiValidator` — type-vocabulary check, SHA-256 content fingerprint, function
+    selectors via `AbiSelectorBuilder`.
 
 ### Persistence layer
 
@@ -167,6 +207,9 @@ exists in the request, never the response.
   explorer API key (per-chain override, else a shared Etherscan-family key).
 - **`CachedAbis`** stores downloaded/added ABIs in Burp's `PersistedObject` extension
   data, keyed `chainId_address`.
+- **`DetectedAbiStore`** stores passively-detected ABIs in the same `extensionData()`
+  namespace, keyed by content fingerprint. FIFO-bounded (default 1024 entries) with
+  oldest-first eviction; in-memory selector index rebuilt at startup.
 
 ## Key flows
 
@@ -244,29 +287,64 @@ sequenceDiagram
 
 ### 3. ABI resolution priority
 
-`AbiProvider.getAbi(address)` walks sources cheapest/most-authoritative first and
-caches explorer hits for next time. If everything fails, `Web3DataDecoder` triggers
-the 4byte fallback.
+`Web3DataDecoder` walks the resolution chain cheapest/most-authoritative first.
+Chain-scoped sources (cache, builtin, explorer) are skipped when the chain id
+can't be determined; the chain-agnostic sources (detected pool, 4byte) still run.
 
 ```mermaid
 flowchart TD
-    START["getAbi(address)"] --> CACHE{"Cached ABI?<br/>(CachedAbiProvider)"}
+    START["decodeInput(to, data)"] --> HAS_CHAIN{"chain id resolved<br/>and AbiProvider built?"}
+    HAS_CHAIN -->|yes| CACHE{"Cached ABI?<br/>(CachedAbiProvider)"}
+    HAS_CHAIN -->|no| DET
     CACHE -->|hit| RET_CACHE["source = cache"]
     CACHE -->|miss| BUILTIN{"Bundled ABI?<br/>(BuiltinAbiProvider, e.g. Multicall3)"}
     BUILTIN -->|hit| RET_BUILTIN["source = builtin"]
     BUILTIN -->|miss| HASEXPL{"Explorer configured<br/>for chain?"}
-    HASEXPL -->|no| NULL["return null"]
+    HASEXPL -->|no| DET
     HASEXPL -->|yes| V2{"Etherscan v2 supports<br/>this chainId?"}
     V2 -->|yes| V2CALL["GET /v2/api?chainid=..."]
     V2 -->|no| LEGACY["GET legacy /api on<br/>configured explorer host"]
     V2CALL -->|found| SAVE["cache ABI + source = etherscan"]
     V2CALL -->|unsupported chainid| LEGACY
     LEGACY -->|found| SAVE
-    V2CALL -->|not found| NULL
-    LEGACY -->|not found| NULL
-    NULL --> FB{"FourByteSignatureProvider<br/>available?"}
+    V2CALL -->|not found| DET
+    LEGACY -->|not found| DET
+    DET{"Detected pool has<br/>matching selector?"}
+    DET -->|yes| RET_DET["source = detected"]
+    DET -->|no| FB{"FourByteSignatureProvider<br/>available?"}
     FB -->|yes| FB_LOOKUP["lookup selector on 4byte,<br/>synthesize ABI, source = 4byte"]
     FB -->|no| FAIL["throw: ABI not found"]
+```
+
+### 3b. Passive ABI detection flow
+
+Independent of the decode path, every HTTP response Burp passive-audits is offered
+to the detection pipeline. New ABIs land in the same store the decoder reads from.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant BURP as Burp Scanner
+    participant SC as AbiDetectionScanCheck
+    participant PIPE as AbiDetectionPipeline
+    participant STORE as DetectedAbiStore
+    participant ISS as Audit Issue
+
+    BURP->>SC: doCheck(httpRequestResponse)
+    SC->>PIPE: detect(body)
+    Note over PIPE: tokens → boundaries → normalize → validate<br/>(string-aware, !0/!1 preprocessing,<br/>SHA-256 fingerprint)
+    PIPE-->>SC: List<DetectedAbi>
+    loop each ABI
+        SC->>STORE: saveIfNew(abi, sourceUrl)
+        alt newly added
+            STORE-->>SC: true
+        else already known
+            STORE-->>SC: false
+        end
+    end
+    alt any newly added
+        SC->>ISS: raise INFORMATION issue<br/>(detail lists every method + selector)
+    end
 ```
 
 ### 4. Proxy-aware decoding
@@ -297,8 +375,9 @@ flowchart TD
     sentinel for "not a proxy").
   - `EtherscanAbiProvider.chainIdSupportCache` — chainId → Etherscan v2 support.
   - `RequestContextStore.requestContexts` — request/response decode bridge.
-- **Persistent caches** (survive Burp restarts): `CachedAbis` (PersistedObject) and
-  `ExtensionConfig` chains/keys (Preferences).
+- **Persistent caches** (survive Burp restarts): `CachedAbis` and `DetectedAbiStore`
+  (both project-scoped via `PersistedObject`) and `ExtensionConfig` chains/keys
+  (user-scoped via Preferences).
 
 ## Extension points
 
@@ -308,3 +387,6 @@ flowchart TD
 - **New multicall variant:** add its canonical signature + descriptor extraction to
   `MulticallRecursiveDecoder`.
 - **New chain:** add it to `chains.json` (or via the Web3 tab at runtime).
+- **New ABI-detection shape** (e.g. Truffle/Hardhat artifact wrappers, ethers.js
+  human-readable string fragments): add a new pre-stage or replace
+  `AbiBoundaryExtractor` for that shape, feeding its output into `AbiNormalizer`.

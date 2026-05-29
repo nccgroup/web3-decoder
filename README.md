@@ -68,9 +68,21 @@ The extension caches the downloaded ABIs from the block explorers like etherscan
   - You can edit decoded arguments in the request editor and write them back to encoded calldata.
   - Standalone calldata tool can decode and re-encode outside request history.
 - ABI resolution and caching
-  - ABI lookup priority: cached ABI first, then block explorer API (Etherscan-compatible).
+  - ABI lookup priority: cached ABI → builtin → block explorer (Etherscan-compatible) → passively-detected pool → 4byte.
   - Downloaded ABIs are cached automatically for future decodes.
-  - ABI source is tracked (`cache`, `etherscan`, or `4byte`) in decoded output.
+  - ABI source is tracked (`cache`, `builtin`, `etherscan`, `detected`, or `4byte`) in decoded output.
+- Passive ABI detection (new)
+  - A Burp `PassiveScanCheck` scans HTTP response bodies (typically minified dapp JS bundles) for Solidity ABIs
+    and stores everything it finds in a project-scoped pool indexed by function selector.
+  - Handles both strict JSON and the JS-object-literal form found in minified bundles, including the
+    `!0` / `!1` boolean shortcuts emitted by Terser/esbuild/Svelte.
+  - When the existing cache → builtin → etherscan chain misses, the decoder consults the detected pool before
+    falling through to 4byte. Decoded output is tagged `decodeSource: "detected"`.
+  - Works even when `eth_chainId` can't be determined: the detected pool and 4byte are chain-agnostic, so the
+    decoder still attempts them rather than refusing outright.
+  - Each new ABI raises an informational Burp issue ("Solidity contract ABI detected") with the full method
+    list — every function/event/error with its canonical signature and 4-byte selector — and the URL where
+    the ABI was found.
 - 4byte fallback decoding
   - If ABI lookup fails, function selector lookup is performed against `api.4byte.sourcify.dev`.
   - Synthetic ABI definitions are generated from candidate signatures and used for decode/re-encode flows.
@@ -91,6 +103,10 @@ The extension caches the downloaded ABIs from the block explorers like etherscan
   - Add cached ABI manually (paste JSON) or fetch from configured explorer.
   - Remove cached ABI entries.
   - Open cached ABIs in editor, validate JSON, and save updates.
+- Detected ABI browser UI (new)
+  - Side-by-side panel under the `Web3` tab listing every ABI the passive scanner has accumulated.
+  - Each row shows a short fingerprint, function count, and the URL the ABI was first seen at.
+  - Click a row to view the ABI JSON read-only in the ABI editor; remove unwanted entries from the pool.
 - Calldata Decode / Re-encode panel
   - Decode calldata using chain ID + contract address context.
   - Optional RPC URL support for proxy-aware decoding in the standalone tool.
@@ -111,13 +127,23 @@ chain management details (including migration of deprecated chain IDs).
 
 ## How it works
 
-eth_chainId JSON-RPC request to the node in use to detect which chain we are working on, and depending on the chain, 
-selects a block explorer API, by searching in the chains.json file.
+`eth_chainId` JSON-RPC request to the node in use to detect which chain we are working on, and depending on
+the chain, selects a block explorer API by searching in the `chains.json` file.
 
-As an example of use, to decode function calls, we need the ABI (Application Binary Interface) of the contract, 
-which contains all functions that can be called in the contract and their inputs and outputs. For now, it works with 
-verified contracts in the block explorer, or by manually adding the ABI. In future releases, we will explore 
-the possibility of automatically generating an ABI by searching the function selectors in public databases.
+To decode function calls we need the ABI (Application Binary Interface) of the contract, which contains all
+functions that can be called in the contract and their inputs and outputs. The extension resolves ABIs in
+this order:
+
+1. **Cached ABI** for the chain + contract address (Burp project-scoped persistence).
+2. **Builtin ABIs** for well-known contracts (e.g. Multicall3).
+3. **Block explorer** lookup (Etherscan-style API) for verified contracts.
+4. **Detected ABI pool** — ABIs the passive scanner has lifted out of dapp frontend bundles, indexed by
+   4-byte function selector. Chain-agnostic.
+5. **4byte fallback** — selector → signature lookup against `api.4byte.sourcify.dev`, with a synthetic ABI
+   built from any matching candidate.
+
+If the chain ID can't be determined (e.g. the endpoint doesn't respond to `eth_chainId`), the chain-scoped
+steps (1–3) are skipped and the decoder still tries the chain-agnostic steps (4 and 5).
 
 ## External Services & Data Sources
 
@@ -136,3 +162,6 @@ respect Burp's upstream proxy/TLS settings and appear in Burp's traffic.
 > `api.4byte.sourcify.dev`. Downloaded ABIs are cached locally so repeat decodes don't
 > re-query. Most explorers (e.g. [etherscan.io](https://etherscan.io)) need an API key
 > for more than ~1 request / 5 seconds — manage keys from the `Web3` tab.
+>
+> The passive ABI detector reads HTTP response bodies that Burp already captured and runs
+> entirely locally — no traffic is generated by detection itself.
