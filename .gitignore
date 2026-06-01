@@ -7,11 +7,6 @@ build
 # Local configuration file (sdk location, etc)
 local.properties
 
-# Gradle Wrapper
-!gradle/wrapper/gradle-wrapper.jar
-!gradlew
-!gradlew.bat
-
 # Compiled class files
 *.class
 
@@ -31,6 +26,11 @@ local.properties
 *.zip
 *.tar.gz
 *.rar
+
+# Gradle Wrapper (must come after *.jar to re-include the wrapper jar)
+!gradle/wrapper/gradle-wrapper.jar
+!gradlew
+!gradlew.bat
 
 # Virtual machine crash logs
 hs_err_pid*
