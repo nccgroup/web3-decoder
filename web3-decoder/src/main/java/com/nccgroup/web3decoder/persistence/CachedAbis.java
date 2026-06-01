@@ -57,11 +57,9 @@ public class CachedAbis {
         if (abiObject != null) {
             String abi = abiObject.getString("abi");
             if (abi != null && !abi.isEmpty()) {
-                safeLogToOutput("Retrieved ABI from cache for key: " + key);
                 return abi;
             }
         }
-        //logging.logToOutput("ABI not found in cache for key: " + key);
         return null;
     }
 
@@ -77,7 +75,6 @@ public class CachedAbis {
         PersistedObject abiObject = PersistedObject.persistedObject();
         abiObject.setString("abi", abi);
         cachedAbisPO.setChildObject(key, abiObject);
-        safeLogToOutput("Saved ABI to cache for key: " + key);
     }
 
     /**
@@ -91,7 +88,6 @@ public class CachedAbis {
         PersistedObject abiObject = cachedAbisPO.getChildObject(key);
         if (abiObject != null) {
             cachedAbisPO.deleteChildObject(key);
-            safeLogToOutput("Removed ABI from cache for key: " + key);
         }
     }
 
@@ -119,7 +115,6 @@ public class CachedAbis {
             }
         }
 
-        safeLogToOutput("Retrieved all cached ABIs. Total cached ABIs: " + cachedABIsList.size());
         return cachedABIsList;
     }
 
