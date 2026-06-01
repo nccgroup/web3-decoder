@@ -21,5 +21,8 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Install Xvfb (virtual display for Swing construction tests)
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Build and test
-        run: ./gradlew build --no-daemon
+        run: xvfb-run -a ./gradlew build --no-daemon
