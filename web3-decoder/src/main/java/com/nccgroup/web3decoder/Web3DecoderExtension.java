@@ -1,5 +1,6 @@
 package com.nccgroup.web3decoder;
 
+import com.nccgroup.web3decoder.annotation.Web3HistoryAnnotator;
 import com.nccgroup.web3decoder.detection.AbiDetectionHttpHandler;
 import com.nccgroup.web3decoder.detection.AbiDetectionScanCheck;
 import com.nccgroup.web3decoder.detection.DetectedAbiStore;
@@ -17,6 +18,7 @@ public class Web3DecoderExtension implements BurpExtension
     private MontoyaApi api;
     private ExtensionConfig config;
     private DetectedAbiStore detectedAbiStore;
+    private Web3HistoryAnnotator historyAnnotator;
 
     @Override
     public void initialize(MontoyaApi api)
@@ -29,8 +31,8 @@ public class Web3DecoderExtension implements BurpExtension
         Web3EditorTabProvider web3EditorTabProvider = new Web3EditorTabProvider(api, config, detectedAbiStore);
         api.userInterface().registerHttpRequestEditorProvider(web3EditorTabProvider);
         api.userInterface().registerHttpResponseEditorProvider(web3EditorTabProvider);
-        api.http().registerHttpHandler(
-                new com.nccgroup.web3decoder.annotation.Web3HistoryAnnotator(api, config, detectedAbiStore));
+        this.historyAnnotator = new Web3HistoryAnnotator(api, config, detectedAbiStore);
+        api.http().registerHttpHandler(historyAnnotator);
         // Detect ABIs on every response — covers cases where Burp's Live Audit
         // deduplicates identical requests and would otherwise skip the scan check
         // (e.g. after manually deleting an entry from the Detected ABIs panel).
@@ -38,7 +40,16 @@ public class Web3DecoderExtension implements BurpExtension
         api.scanner().registerPassiveScanCheck(
                 new AbiDetectionScanCheck(detectedAbiStore, api.logging()),
                 ScanCheckType.PER_REQUEST);
+
+        api.extension().registerUnloadingHandler(this::unload);
+
         initializeUI();
+    }
+
+    private void unload() {
+        if (historyAnnotator != null) {
+            historyAnnotator.shutdown();
+        }
     }
 
 
