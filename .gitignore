@@ -119,3 +119,6 @@ test-output/
 
 # Backup files
 *.bck
+
+# Local planning notes
+docs/superpowers/
