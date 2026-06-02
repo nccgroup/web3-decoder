@@ -26,7 +26,7 @@ import com.nccgroup.web3decoder.decoder.MulticallRecursiveDecoder;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
-import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
+import com.nccgroup.web3decoder.ui.editor.DecodedEditorPanel;
 
 public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     private static final String STATUS_DECODED = "decoded";
@@ -35,7 +35,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
 
     private static final DefaultPrettyPrinter PRETTY_PRINTER = buildPrettyPrinter();
 
-    private final Web3JsonEditor responseEditor;
+    private final DecodedEditorPanel responseEditor;
     private final Logging logging;
     private final ObjectMapper objectMapper;
     private final Web3RequestContextDecoder contextDecoder;
@@ -60,7 +60,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
         this.objectMapper = new ObjectMapper();
         this.detectedAbiStore = detectedAbiStore;
         this.contextDecoder = new Web3RequestContextDecoder(api, config, logging, detectedAbiStore);
-        this.responseEditor = new Web3JsonEditor(false, api.logging());
+        this.responseEditor = new DecodedEditorPanel(false, api.logging());
     }
 
     @Override
@@ -71,6 +71,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     @Override
     public void setRequestResponse(HttpRequestResponse requestResponse) {
         this.requestResponse = requestResponse;
+        responseEditor.setChainHint(-1);
 
         if (requestResponse == null || requestResponse.request() == null || requestResponse.response() == null) {
             responseEditor.setText("No request/response context available for decoding.");
@@ -83,6 +84,7 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
             return;
         }
 
+        responseEditor.setChainHint(Web3RequestContextDecoder.cachedChainId(requestResponse.request().url()));
         decodeResponseAsync(requestKey);
     }
 
@@ -133,6 +135,8 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
             @Override
             protected void done() {
                 try {
+                    responseEditor.setChainHint(
+                            Web3RequestContextDecoder.cachedChainId(requestResponse.request().url()));
                     Object decoded = get();
                     if (decoded == null) {
                         responseEditor.setText("No result to decode.");
@@ -394,6 +398,10 @@ public class Web3ResponseEditor implements ExtensionProvidedHttpResponseEditor {
     @Override
     public Component uiComponent() {
         return responseEditor.getComponent();
+    }
+
+    DecodedEditorPanel editorForTesting() {
+        return responseEditor;
     }
 
     @Override

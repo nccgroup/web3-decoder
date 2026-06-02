@@ -24,12 +24,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nccgroup.web3decoder.decoder.ABIInputDecoder;
 import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
-import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
+import com.nccgroup.web3decoder.ui.editor.DecodedEditorPanel;
 
 public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
     private static final String STATUS_DECODED = "decoded";
 
-    private final Web3JsonEditor requestEditor;
+    private final DecodedEditorPanel requestEditor;
     private HttpRequestResponse requestResponse;
     private final Logging logging;
     private final Web3RequestContextDecoder contextDecoder;
@@ -48,7 +48,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         this.contextDecoder = new Web3RequestContextDecoder(api, config, logging, detectedAbiStore);
 
         boolean editable = creationContext.editorMode() != EditorMode.READ_ONLY;
-        this.requestEditor = new Web3JsonEditor(editable, api.logging());
+        this.requestEditor = new DecodedEditorPanel(editable, api.logging());
     }
 
     @Override
@@ -86,6 +86,7 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
     @Override
     public void setRequestResponse(HttpRequestResponse requestResponse) {
         this.requestResponse = requestResponse;
+        requestEditor.setChainHint(-1);
 
         if (requestResponse == null || requestResponse.request() == null) {
             requestEditor.setText("No request context available.");
@@ -113,6 +114,10 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         }
 
         RequestContextStore.clearRequestContext(requestKey);
+        // The cache is populated by the decode below; until then surface whatever was
+        // resolved on a prior pass through this URL so the chip isn't blank during the
+        // SwingWorker round-trip.
+        requestEditor.setChainHint(Web3RequestContextDecoder.cachedChainId(requestResponse.request().url()));
         boolean isBatch = requestRoot.isArray();
         decodeBatchAsync(requestResponse, isBatch, requestKey);
     }
@@ -217,6 +222,10 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
             @Override
             protected void done() {
                 try {
+                    // The decode itself populates the per-URL chain id cache.
+                    requestEditor.setChainHint(
+                            Web3RequestContextDecoder.cachedChainId(requestResponse.request().url()));
+
                     List<Map<String, Object>> outputRows = get();
                     if (outputRows.isEmpty()) {
                         requestEditor.setText("No decodable eth_call entries found.");
@@ -349,6 +358,10 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
     @Override
     public Component uiComponent() {
         return requestEditor.getComponent();
+    }
+
+    DecodedEditorPanel editorForTesting() {
+        return requestEditor;
     }
 
     @Override

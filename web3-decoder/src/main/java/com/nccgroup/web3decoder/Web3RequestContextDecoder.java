@@ -51,6 +51,17 @@ public class Web3RequestContextDecoder {
     // URL -> chainId, shared across editor instances to avoid redundant lookups.
     private static final Map<String, Integer> chainIdCache = new ConcurrentHashMap<>();
 
+    /**
+     * Lookup-only accessor for the per-URL chain id cache. Returns -1 if no chain id
+     * has been resolved yet for the URL. Used by the editor wrapper to populate its
+     * chain hint after a decode without triggering another eth_chainId probe.
+     */
+    public static int cachedChainId(String url) {
+        if (url == null) return -1;
+        Integer cached = chainIdCache.get(url);
+        return cached != null ? cached : -1;
+    }
+
     private final MontoyaApi api;
     private final ExtensionConfig config;
     private final Logging logging;
