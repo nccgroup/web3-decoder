@@ -261,7 +261,7 @@ public class CachedAbisListPanel extends JPanel implements AbiEditorPanel.AbiSav
                         JOptionPane.showMessageDialog(this, "This chain has no explorer configured. Please paste ABI JSON manually.", "Manual ABI Required", JOptionPane.INFORMATION_MESSAGE);
                         return;
                     }
-                    AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
+                    AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain), config);
                     
                     // Create a SwingWorker to fetch and cache the ABI asynchronously
                     SwingWorker<Optional<String>, Void> worker = new SwingWorker<Optional<String>, Void>() {

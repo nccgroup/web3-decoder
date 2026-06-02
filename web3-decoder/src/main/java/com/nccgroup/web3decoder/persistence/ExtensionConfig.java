@@ -15,6 +15,8 @@ public class ExtensionConfig {
     private static final String PREFS_KEY = "chains.all"; // Key under which all chains are stored in Preferences
     private static final String PREFS_SHARED_ETHERSCAN_KEY = "chains.shared.etherscanApiKey";
     private static final String PREFS_ANNOTATION_ENABLED = "annotation.enabled";
+    private static final String PREFS_BLOCK_EXPLORER_LOOKUP_ENABLED = "lookup.blockExplorer.enabled";
+    private static final String PREFS_FOURBYTE_LOOKUP_ENABLED = "lookup.fourbyte.enabled";
 
     private final MontoyaApi api;
     private final Preferences preferences;
@@ -22,6 +24,8 @@ public class ExtensionConfig {
     private Map<Integer, ChainInfo> chains;
     private String sharedEtherscanApiKey;
     private boolean historyAnnotationEnabled;
+    private boolean blockExplorerLookupEnabled;
+    private boolean fourByteLookupEnabled;
 
     /**
      * Constructs the ExtensionConfig and initializes the chains from persistence or resources.
@@ -36,6 +40,10 @@ public class ExtensionConfig {
         this.sharedEtherscanApiKey = Optional.ofNullable(preferences.getString(PREFS_SHARED_ETHERSCAN_KEY)).orElse("");
         Boolean storedAnnotation = preferences.getBoolean(PREFS_ANNOTATION_ENABLED);
         this.historyAnnotationEnabled = storedAnnotation == null ? true : storedAnnotation; // default ON
+        Boolean storedBlockExplorer = preferences.getBoolean(PREFS_BLOCK_EXPLORER_LOOKUP_ENABLED);
+        this.blockExplorerLookupEnabled = storedBlockExplorer == null ? true : storedBlockExplorer; // default ON
+        Boolean storedFourByte = preferences.getBoolean(PREFS_FOURBYTE_LOOKUP_ENABLED);
+        this.fourByteLookupEnabled = storedFourByte == null ? true : storedFourByte; // default ON
 
         loadChains();
     }
@@ -311,6 +319,26 @@ public class ExtensionConfig {
         this.historyAnnotationEnabled = enabled;
         preferences.setBoolean(PREFS_ANNOTATION_ENABLED, enabled);
         api.logging().logToOutput("History annotation " + (enabled ? "enabled" : "disabled") + ".");
+    }
+
+    public boolean isBlockExplorerLookupEnabled() {
+        return blockExplorerLookupEnabled;
+    }
+
+    public void setBlockExplorerLookupEnabled(boolean enabled) {
+        this.blockExplorerLookupEnabled = enabled;
+        preferences.setBoolean(PREFS_BLOCK_EXPLORER_LOOKUP_ENABLED, enabled);
+        api.logging().logToOutput("Block Explorer ABI lookup " + (enabled ? "enabled" : "disabled") + ".");
+    }
+
+    public boolean isFourByteLookupEnabled() {
+        return fourByteLookupEnabled;
+    }
+
+    public void setFourByteLookupEnabled(boolean enabled) {
+        this.fourByteLookupEnabled = enabled;
+        preferences.setBoolean(PREFS_FOURBYTE_LOOKUP_ENABLED, enabled);
+        api.logging().logToOutput("4byte selector lookup " + (enabled ? "enabled" : "disabled") + ".");
     }
 
     public String resolveExplorerAPIKey(ChainInfo chain) {

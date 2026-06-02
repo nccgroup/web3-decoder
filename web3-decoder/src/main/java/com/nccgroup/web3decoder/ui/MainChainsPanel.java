@@ -5,18 +5,26 @@ import com.nccgroup.web3decoder.detection.DetectedAbiStore;
 import com.nccgroup.web3decoder.persistence.CachedAbis;
 import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import burp.api.montoya.MontoyaApi;
-import burp.api.montoya.ui.contextmenu.ComponentEvent;
 
-import javax.swing.*;
-import java.awt.*;
-import java.awt.event.*;
+import javax.swing.BorderFactory;
+import javax.swing.JComponent;
+import javax.swing.JPanel;
+import javax.swing.JSplitPane;
+import java.awt.BorderLayout;
+import java.awt.event.ComponentAdapter;
 
 /**
- * The main UI component that holds the layout for Chains and Cached ABIs management.
- * It integrates ChainsListPanel, CachedAbisListPanel, and AbiEditorPanel.
+ * Single Burp "Web3" tab. Layout:
+ *   NORTH:  SettingsPanel (full-width Settings group)
+ *   CENTER: horizontal split
+ *           ├─ left: vertical split → Chains  +  (Cached | Detected) ABIs
+ *           └─ right: vertical split → ABI Editor  +  Manual Decoder
+ *
+ * All grouped sections are wrapped with {@link PanelHeader}; action buttons
+ * live inside their owning panel's toolbar (no floating buttons between
+ * sections). Theme-aware via {@link Web3UiTheme}.
  */
 public class MainChainsPanel extends JPanel {
-    private final MontoyaApi api;
     private final ExtensionConfig config;
     private final CachedAbis cachedAbis;
 
@@ -26,22 +34,14 @@ public class MainChainsPanel extends JPanel {
     private final AbiEditorPanel abiEditorPanel;
     private final CalldataCodecPanel calldataCodecPanel;
 
-    /**
-     * Constructs the MainChainsPanel.
-     *
-     * @param api    The Montoya API instance.
-     * @param config The ExtensionConfig instance for data access.
-     */
     public MainChainsPanel(MontoyaApi api, ExtensionConfig config) {
         this(api, config, null);
     }
 
     public MainChainsPanel(MontoyaApi api, ExtensionConfig config, DetectedAbiStore detectedAbiStore) {
-        this.api = api;
         this.config = config;
-        this.cachedAbis = new CachedAbis(api); // Initialize CachedABIs
+        this.cachedAbis = new CachedAbis(api);
 
-        // Initialize sub-panels
         this.chainsListPanel = new ChainsListPanel(api, config);
         this.cachedAbisListPanel = new CachedAbisListPanel(api, config, cachedAbis);
         this.detectedAbisListPanel = detectedAbiStore == null
@@ -52,7 +52,6 @@ public class MainChainsPanel extends JPanel {
         initializeUI();
         loadData();
 
-        // Add a component listener to refresh data when the panel becomes visible
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentShown(java.awt.event.ComponentEvent e) {
@@ -61,52 +60,68 @@ public class MainChainsPanel extends JPanel {
         });
     }
 
-    // Method to refresh the cached ABIs list
     private void refreshCachedAbisList() {
         cachedAbisListPanel.loadData();
         if (detectedAbisListPanel != null) detectedAbisListPanel.loadData();
     }
 
-
-    /**
-     * Initializes the UI layout by arranging the ChainsListPanel, CachedAbisListPanel, and AbiEditorPanel.
-     */
     private void initializeUI() {
-        setLayout(new BorderLayout());
+        setLayout(new BorderLayout(0, Web3UiTheme.GAP));
+        setBorder(BorderFactory.createEmptyBorder(
+                Web3UiTheme.OUTER_PADDING,
+                Web3UiTheme.OUTER_PADDING,
+                Web3UiTheme.OUTER_PADDING,
+                Web3UiTheme.OUTER_PADDING));
 
-        JPanel optionsBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JCheckBox annotateToggle = new JCheckBox("Annotate Web3 traffic in history",
-                config.isHistoryAnnotationEnabled());
-        annotateToggle.setToolTipText("Label Proxy/HTTP history rows with the decoded Web3 function name. "
-                + "Turn off if it gets too noisy.");
-        annotateToggle.addActionListener(e -> config.setHistoryAnnotationEnabled(annotateToggle.isSelected()));
-        optionsBar.add(annotateToggle);
+        add(new SettingsPanel(config), BorderLayout.NORTH);
 
-        JPanel grid = new JPanel(new GridLayout(1, 2)); // Two columns
+        // ---- LEFT column ----
+        JComponent chainsGroup = wrap("Chains & API Keys", null, chainsListPanel, null);
 
-        JPanel leftPanel = new JPanel(new GridLayout(2, 1));
-        leftPanel.add(createTitledPanel("Chains Management", chainsListPanel));
+        JComponent abisRow;
         if (detectedAbisListPanel != null) {
             JSplitPane abisSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
-                    createTitledPanel("Cached ABIs", cachedAbisListPanel),
-                    createTitledPanel("Detected ABIs", detectedAbisListPanel));
+                    wrap("Cached ABIs", null, cachedAbisListPanel, null),
+                    wrap("Detected ABIs", "passive", detectedAbisListPanel, null));
             abisSplit.setResizeWeight(0.5);
             abisSplit.setContinuousLayout(true);
-            leftPanel.add(abisSplit);
+            abisSplit.setBorder(null);
+            abisRow = abisSplit;
         } else {
-            leftPanel.add(createTitledPanel("Cached ABIs", cachedAbisListPanel));
+            abisRow = wrap("Cached ABIs", null, cachedAbisListPanel, null);
         }
 
-        JPanel rightPanel = new JPanel(new GridLayout(2, 1));
-        rightPanel.add(createTitledPanel("ABI Editor", abiEditorPanel));
-        rightPanel.add(createTitledPanel("Calldata Decode / Re-encode", calldataCodecPanel));
+        JSplitPane leftSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, chainsGroup, abisRow);
+        leftSplit.setResizeWeight(0.58);
+        leftSplit.setContinuousLayout(true);
+        leftSplit.setBorder(null);
 
-        grid.add(leftPanel);
-        grid.add(rightPanel);
+        // ---- RIGHT column ----
+        // ABI Editor: its Save button + context subtitle are docked into the
+        // unified header instead of living inside the editor panel.
+        PanelHeader editorHeader = new PanelHeader("ABI Editor");
+        editorHeader.setTrailing(abiEditorPanel.getSaveButton());
+        abiEditorPanel.getContextLabel().addPropertyChangeListener("text",
+                e -> editorHeader.setSubtitle((String) e.getNewValue()));
+        editorHeader.setSubtitle(abiEditorPanel.getContextLabel().getText());
+        JComponent editorGroup = wrapWithHeader(editorHeader, abiEditorPanel);
 
-        add(optionsBar, BorderLayout.NORTH);
-        add(grid, BorderLayout.CENTER);
+        JComponent decoderGroup = wrap("Manual Decoder", "Calldata decode / re-encode",
+                calldataCodecPanel, null);
 
+        JSplitPane rightSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editorGroup, decoderGroup);
+        rightSplit.setResizeWeight(0.72);
+        rightSplit.setContinuousLayout(true);
+        rightSplit.setBorder(null);
+
+        // ---- Main split ----
+        JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftSplit, rightSplit);
+        mainSplit.setResizeWeight(0.46);
+        mainSplit.setContinuousLayout(true);
+        mainSplit.setBorder(null);
+        add(mainSplit, BorderLayout.CENTER);
+
+        // ---- Selection wiring (preserved) ----
         cachedAbisListPanel.setAbiSelectionListener((chainId, contractAddress, abi) -> {
             abiEditorPanel.setAbi(chainId, contractAddress, abi);
             calldataCodecPanel.setContext(chainId, contractAddress, abi);
@@ -123,32 +138,25 @@ public class MainChainsPanel extends JPanel {
         abiEditorPanel.setAbiSaveListener(cachedAbisListPanel);
     }
 
-    /**
-     * Loads data into ChainsListPanel and CachedAbisListPanel.
-     */
     private void loadData() {
         chainsListPanel.loadData();
         cachedAbisListPanel.loadData();
     }
 
     /**
-     * Utility method to create a titled panel.
-     *
-     * @param title The title to set above the panel.
-     * @param panel The main panel to be titled.
-     * @return A JPanel containing the title and the main panel.
+     * Wraps a child panel inside a bordered group with an attached header bar.
      */
-    private JPanel createTitledPanel(String title, JPanel panel) {
-        JPanel titledPanel = new JPanel(new BorderLayout());
-        
-        // Add a title label at the top
-        JLabel titleLabel = new JLabel(title, SwingConstants.CENTER);
-        titleLabel.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 0));
-        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD));
-        
-        titledPanel.add(titleLabel, BorderLayout.NORTH);
-        titledPanel.add(panel, BorderLayout.CENTER);
+    private static JComponent wrap(String title, String subtitle, JPanel child, JComponent trailing) {
+        PanelHeader header = new PanelHeader(title, subtitle);
+        if (trailing != null) header.setTrailing(trailing);
+        return wrapWithHeader(header, child);
+    }
 
-        return titledPanel;
+    private static JComponent wrapWithHeader(PanelHeader header, JPanel child) {
+        JPanel group = new JPanel(new BorderLayout());
+        group.setBorder(Web3UiTheme.panelBorder());
+        group.add(header, BorderLayout.NORTH);
+        group.add(child, BorderLayout.CENTER);
+        return group;
     }
 }

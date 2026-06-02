@@ -60,57 +60,50 @@ public class ChainsListPanel extends JPanel {
     }
 
     /**
-     * Initializes the UI components.
+     * Initializes the UI components. Layout:
+     * CENTER = scrollable chains table.
+     * SOUTH  = vertically stacked: shared-Etherscan-key row, then a single
+     *          docked action toolbar (Add / Edit / Remove ... Edit API key).
      */
     private void initializeUI() {
-        // Set BoxLayout with vertical alignment
-        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        setLayout(new BorderLayout(0, 6));
 
-        // Define column names and indices
         // Columns: Chain ID, Name, Explorer, Mode, API Key
         String[] columnNames = {"Chain ID", "Name", "Explorer", "Mode", "API Key"};
         tableModel.setColumnNames(columnNames);
 
-        // Set table properties
         table.setFillsViewportHeight(true);
-        table.setAutoCreateRowSorter(true); // Enable sorting
-        table.setRowHeight(25); // Set a preferred row height
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS); // Enable auto-resizing of columns
-        table.setBorder(BorderFactory.createLineBorder(Color.GRAY)); // Add table border
+        table.setAutoCreateRowSorter(true);
+        table.setRowHeight(25);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
 
-        // Set column widths
         TableColumn chainIdColumn = table.getColumnModel().getColumn(0);
         chainIdColumn.setPreferredWidth(80);
-
         TableColumn nameColumn = table.getColumnModel().getColumn(1);
         nameColumn.setPreferredWidth(150);
-
         TableColumn explorerColumn = table.getColumnModel().getColumn(2);
         explorerColumn.setPreferredWidth(200);
-
         TableColumn modeColumn = table.getColumnModel().getColumn(3);
         modeColumn.setPreferredWidth(120);
-
-        TableColumn apiKeyStatusColumn = table.getColumnModel().getColumn(4); // API Key column
+        TableColumn apiKeyStatusColumn = table.getColumnModel().getColumn(4);
         apiKeyStatusColumn.setPreferredWidth(150);
-
-        // Set custom renderer for the API Key Status column
         apiKeyStatusColumn.setCellRenderer(new ApiKeyStatusRenderer());
 
-        // Initialize the scroll pane
         scrollPane = new JScrollPane(table);
-        scrollPane.setAlignmentX(Component.CENTER_ALIGNMENT); // Center the scroll pane
-        add(scrollPane);
+        add(scrollPane, BorderLayout.CENTER);
 
-        // Add double-click functionality to the "API Key Status" column
         addDoubleClickListener();
 
-        // Create a rigid area for spacing between table and buttons
-        add(Box.createRigidArea(new Dimension(0, 5))); // Reduced from 10 to 5 pixels
+        // ---- South stack: shared key row + action toolbar ----
+        JPanel south = new JPanel();
+        south.setLayout(new BoxLayout(south, BoxLayout.Y_AXIS));
+        south.setOpaque(false);
 
-        JPanel sharedKeyPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
-        JLabel sharedKeyLabel = new JLabel("Shared Etherscan Key:");
-        sharedApiKeyField = new JPasswordField(26);
+        // Shared Etherscan key row (inline with table, left-aligned).
+        JPanel sharedKeyPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        sharedKeyPanel.setOpaque(false);
+        JLabel sharedKeyLabel = new JLabel("Shared Etherscan key:");
+        sharedApiKeyField = new JPasswordField(28);
         sharedApiKeyField.setText(config.getSharedEtherscanApiKey());
         sharedApiKeyField.setToolTipText("Used by Etherscan-family chains unless a per-chain override is set.");
         sharedApiKeyStatusLabel = new JLabel();
@@ -125,37 +118,39 @@ public class ChainsListPanel extends JPanel {
         sharedKeyPanel.add(sharedKeyLabel);
         sharedKeyPanel.add(sharedApiKeyField);
         sharedKeyPanel.add(sharedApiKeyStatusLabel);
-        sharedKeyPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        add(sharedKeyPanel);
+        sharedKeyPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        south.add(sharedKeyPanel);
 
-        add(Box.createRigidArea(new Dimension(0, 5)));
+        // Action toolbar: left-aligned action group + right-aligned API-key button.
+        JPanel toolbar = new JPanel();
+        toolbar.setLayout(new BoxLayout(toolbar, BoxLayout.X_AXIS));
+        toolbar.setOpaque(true);
+        toolbar.setBackground(Web3UiTheme.panelHeaderBg());
+        toolbar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, Web3UiTheme.dividerColor()),
+                BorderFactory.createEmptyBorder(6, 8, 6, 8)));
+        addChainButton = new JButton("Add chain");
+        editChainButton = new JButton("Edit selected");
+        removeChainButton = new JButton("Remove selected");
+        editApiKeyButton = new JButton("Edit API key");
 
-        // Create a panel for buttons with centered alignment
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 10, 0)); // Centered with 10px horizontal gap
-        addChainButton = new JButton("Add Chain");
-        editChainButton = new JButton("Edit Selected Chain");
-        removeChainButton = new JButton("Remove Selected Chain");
-        editApiKeyButton = new JButton("Edit API Key for Selected Chain");
+        addChainButton.setToolTipText("Add a new blockchain chain.");
+        editChainButton.setToolTipText("Edit Name/Explorer for the selected chain.");
+        removeChainButton.setToolTipText("Remove the selected blockchain chain.");
+        editApiKeyButton.setToolTipText("Edit the API key for the selected chain.");
 
-        // Add tooltips for better UX
-        addChainButton.setToolTipText("Click to add a new blockchain chain.");
-        editChainButton.setToolTipText("Click to edit Name/Explorer for the selected chain.");
-        removeChainButton.setToolTipText("Click to remove the selected blockchain chain.");
-        editApiKeyButton.setToolTipText("Click to edit the API key for the selected blockchain chain.");
+        toolbar.add(addChainButton);
+        toolbar.add(Box.createHorizontalStrut(6));
+        toolbar.add(editChainButton);
+        toolbar.add(Box.createHorizontalStrut(6));
+        toolbar.add(removeChainButton);
+        toolbar.add(Box.createHorizontalGlue());
+        toolbar.add(editApiKeyButton);
+        toolbar.setAlignmentX(Component.LEFT_ALIGNMENT);
+        south.add(toolbar);
 
-        buttonPanel.add(addChainButton);
-        buttonPanel.add(editChainButton);
-        buttonPanel.add(removeChainButton);
-        buttonPanel.add(editApiKeyButton);
+        add(south, BorderLayout.SOUTH);
 
-        buttonPanel.setAlignmentX(Component.CENTER_ALIGNMENT); // Center the button panel
-        add(buttonPanel);
-
-        // Add glue to push components to top and prevent stretching
-        add(Box.createVerticalGlue());
-
-        // Add action listeners to the buttons
         addChainButton.addActionListener(e -> showAddChainDialog());
         editChainButton.addActionListener(e -> editSelectedChain());
         removeChainButton.addActionListener(e -> removeSelectedChain());
@@ -205,26 +200,11 @@ public class ChainsListPanel extends JPanel {
     }
 
     /**
-     * Adjusts the table's preferred height based on the number of rows.
-     * Ensures that the table does not exceed a maximum height to maintain usability.
+     * Under the new BorderLayout the scroll pane fills the panel's CENTER
+     * region and is sized by the surrounding split pane. We only revalidate
+     * after data changes so column widths repaint.
      */
     private void adjustTableHeight() {
-        int rowCount = table.getRowCount();
-        int rowHeight = table.getRowHeight();
-        int tableHeaderHeight = table.getTableHeader().getPreferredSize().height + 10;
-        int maxVisibleRows = 20; // Maximum number of rows to display without scrolling
-        int visibleRows = Math.min(rowCount, maxVisibleRows);
-        int newHeight = (rowHeight * visibleRows) + tableHeaderHeight;
-
-        // Calculate the width based on preferred scroll pane viewport width
-        int width = table.getPreferredScrollableViewportSize().width;
-
-        // Set the preferred size of the scroll pane based on the calculated height
-        Dimension tableSize = new Dimension(width, newHeight);
-        scrollPane.setPreferredSize(tableSize);
-        scrollPane.setMaximumSize(tableSize); // Prevent stretching
-
-        // Revalidate and repaint to apply changes
         revalidate();
         repaint();
     }

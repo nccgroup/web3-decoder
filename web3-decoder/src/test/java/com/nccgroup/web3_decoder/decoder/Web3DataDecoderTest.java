@@ -6,6 +6,7 @@ import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.decoder.Web3DataDecoder;
 import com.nccgroup.web3decoder.detection.DetectedAbi;
 import com.nccgroup.web3decoder.detection.DetectedAbiStore;
+import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -218,6 +219,50 @@ class Web3DataDecoderTest {
         assertEquals("balanceOf(address)", decoded.get("function"));
         assertEquals("4byte", decoded.get("decodeSource"));
         assertTrue(((String) decoded.get("abiLookupNote")).contains("API key not set"));
+    }
+
+    @Test
+    @DisplayName("Skips 4byte and fails when config flag disables 4byte lookup")
+    void testFourByteGateBlocksLookupWhenDisabled() throws Exception {
+        ProxyDetector proxyDetector = mock(ProxyDetector.class);
+        AbiProvider abiProvider = mock(AbiProvider.class);
+        FourByteSignatureProvider fourByte = mock(FourByteSignatureProvider.class);
+        ExtensionConfig config = mock(ExtensionConfig.class);
+        when(config.isFourByteLookupEnabled()).thenReturn(false);
+
+        when(proxyDetector.getImplementationAddress(CONTRACT)).thenReturn(null);
+        when(abiProvider.getAbi(CONTRACT)).thenReturn(null);
+        when(abiProvider.getLastLookupMessage()).thenReturn("");
+
+        Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, mock(Logging.class),
+                fourByte, null, config);
+
+        Exception exception = assertThrows(Exception.class,
+                () -> decoder.decodeInput(CONTRACT, balanceOfInput()));
+        assertTrue(exception.getMessage().contains("4byte selector lookup disabled"));
+        verify(fourByte, never()).lookupFunctionSignatures(anyString());
+    }
+
+    @Test
+    @DisplayName("Calls 4byte when config flag enables 4byte lookup")
+    void testFourByteGateAllowsLookupWhenEnabled() throws Exception {
+        ProxyDetector proxyDetector = mock(ProxyDetector.class);
+        AbiProvider abiProvider = mock(AbiProvider.class);
+        FourByteSignatureProvider fourByte = mock(FourByteSignatureProvider.class);
+        ExtensionConfig config = mock(ExtensionConfig.class);
+        when(config.isFourByteLookupEnabled()).thenReturn(true);
+
+        when(proxyDetector.getImplementationAddress(CONTRACT)).thenReturn(null);
+        when(abiProvider.getAbi(CONTRACT)).thenReturn(null);
+        when(fourByte.lookupFunctionSignatures("0x70a08231")).thenReturn(List.of("balanceOf(address)"));
+        when(fourByte.buildSyntheticAbiFromSignature("balanceOf(address)")).thenReturn(tokenAbiJson);
+
+        Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, mock(Logging.class),
+                fourByte, null, config);
+        Map<String, Object> decoded = decoder.decodeInput(CONTRACT, balanceOfInput());
+
+        assertEquals("4byte", decoded.get("decodeSource"));
+        verify(fourByte).lookupFunctionSignatures("0x70a08231");
     }
 
     @Test

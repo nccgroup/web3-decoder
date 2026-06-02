@@ -46,40 +46,50 @@ public class AbiEditorPanel extends JPanel {
     }
 
     /**
-     * Initializes the UI components for the AbiEditorPanel.
+     * Initializes the UI components for the AbiEditorPanel. The header label
+     * and Save button are *owned* by this panel but exposed via accessors so
+     * the parent can dock them into a unified panel header — keeping the
+     * editor body free of inline title/button rows.
      */
     private void initializeUI() {
         setLayout(new BorderLayout());
 
-        // Panel to hold editor label and chain/contract info
-        JPanel headerPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
-
-        // Label for the ABI Editor
-        JLabel editorLabel = new JLabel("ABI Editor:");
-        editorLabel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
-        editorLabel.setFont(editorLabel.getFont().deriveFont(Font.BOLD));
-        headerPanel.add(editorLabel);
-
-        // Label to display Chain ID and Contract Address
+        // Header-bound label (mounted into the wrapping PanelHeader's subtitle slot
+        // by the parent). Kept as a field so set*() methods can update its text.
         chainAndContractLabel = new JLabel();
-        headerPanel.add(chainAndContractLabel);
+        chainAndContractLabel.setForeground(Web3UiTheme.mutedFg());
 
-        add(headerPanel, BorderLayout.NORTH);
-
-        // ABI Editor Setup
-        abiEditor.setEditable(true);
-        add(abiEditor.uiComponent(), BorderLayout.CENTER);
-
-        // Panel for Save Button
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-
+        // Header-bound Save button (also mounted into the wrapping PanelHeader).
         saveButton = new JButton("Save");
         saveButton.setToolTipText("Save the edited ABI.");
-        saveButton.setEnabled(false); // Initially disabled
+        saveButton.setEnabled(false);
+        styleAsAccent(saveButton);
         saveButton.addActionListener(e -> saveAbi());
-        buttonPanel.add(saveButton);
 
-        add(buttonPanel, BorderLayout.SOUTH);
+        // ABI Editor body fills the panel.
+        abiEditor.setEditable(true);
+        add(abiEditor.uiComponent(), BorderLayout.CENTER);
+    }
+
+    /** Subtitle label intended for the host PanelHeader's subtitle slot. */
+    public JLabel getContextLabel() {
+        return chainAndContractLabel;
+    }
+
+    /** Save button intended for the host PanelHeader's trailing slot. */
+    public JButton getSaveButton() {
+        return saveButton;
+    }
+
+    private static void styleAsAccent(JButton button) {
+        button.setBackground(Web3UiTheme.accent());
+        button.setForeground(Web3UiTheme.accentForeground());
+        button.setFont(button.getFont().deriveFont(Font.BOLD));
+        button.setFocusPainted(false);
+        button.setOpaque(true);
+        // FlatLaf honors a custom button background only if the button isn't
+        // forced into "default" style; the line above keeps it consistent
+        // under both themes.
     }
 
     /**
@@ -103,7 +113,7 @@ public class AbiEditorPanel extends JPanel {
         // Enable or disable the Save button based on whether a valid ABI is loaded
         if (chainId != -1 && contractAddress != null && !contractAddress.isEmpty()) {
             saveButton.setEnabled(true);
-            chainAndContractLabel.setText("Chain ID: " + chainId + ", Contract: " + contractAddress);
+            chainAndContractLabel.setText("Chain " + chainId + "  ·  " + contractAddress);
         } else {
             saveButton.setEnabled(false);
             chainAndContractLabel.setText("");

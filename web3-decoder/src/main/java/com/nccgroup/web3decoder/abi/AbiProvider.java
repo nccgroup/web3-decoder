@@ -1,6 +1,7 @@
 package com.nccgroup.web3decoder.abi;
 
 import com.nccgroup.web3decoder.persistence.CachedAbis;
+import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.logging.Logging;
 
@@ -17,6 +18,7 @@ public class AbiProvider implements IAbiProvider {
     private final int chainId;
     private final Logging logging;
     private final String blockExplorer;
+    private final ExtensionConfig config;
     private String lastAbiSource;
     private AbiLookupStatus lastLookupStatus = AbiLookupStatus.FOUND;
     private String lastLookupMessage = "";
@@ -31,10 +33,16 @@ public class AbiProvider implements IAbiProvider {
     }
 
     public AbiProvider(MontoyaApi api, int chainId, String blockExplorer, String apiKey) {
+        this(api, chainId, blockExplorer, apiKey, null);
+    }
+
+    public AbiProvider(MontoyaApi api, int chainId, String blockExplorer, String apiKey,
+                       ExtensionConfig config) {
         this.cachedAbis = new CachedAbis(api);
         this.chainId = chainId;
         this.logging = api.logging();
         this.blockExplorer = blockExplorer == null ? "" : blockExplorer.trim();
+        this.config = config;
         this.cachedAbiProvider = new CachedAbiProvider(api, chainId);
         this.builtinAbiProvider = new BuiltinAbiProvider();
         this.etherscanAbiProvider = new EtherscanAbiProvider(api, chainId, blockExplorer, apiKey);
@@ -65,6 +73,12 @@ public class AbiProvider implements IAbiProvider {
                 logging.logToOutput(lastLookupMessage + ". Explorer ABI fetch skipped.");
                 loggedNoExplorer = true;
             }
+            return null;
+        }
+
+        if (config != null && !config.isBlockExplorerLookupEnabled()) {
+            lastLookupStatus = AbiLookupStatus.NO_EXPLORER;
+            lastLookupMessage = "Block Explorer ABI lookup disabled in Web3 → Settings.";
             return null;
         }
 

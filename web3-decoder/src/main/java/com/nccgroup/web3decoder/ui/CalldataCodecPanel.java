@@ -246,9 +246,9 @@ public class CalldataCodecPanel extends JPanel {
         Map<String, Object> decodedData;
         String abiUsed = null;
         if (!input.rpcUrl.isEmpty() && chain != null) {
-            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
+            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain), config);
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
-            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider, detectedAbiStore);
+            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider, detectedAbiStore, config);
             decodedData = decoder.decodeInput(input.contractAddress, calldata);
             abiUsed = decoder.getLastAbi();
             if (abiUsed != null) {
@@ -319,9 +319,9 @@ public class CalldataCodecPanel extends JPanel {
         validateCalldata(callData);
 
         if (!input.rpcUrl.isEmpty() && chain != null) {
-            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
+            AbiProvider abiProvider = new AbiProvider(api, input.chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain), config);
             ProxyDetector proxyDetector = new ProxyDetector(api, input.rpcUrl);
-            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider, detectedAbiStore);
+            Web3DataDecoder decoder = new Web3DataDecoder(proxyDetector, abiProvider, api.logging(), fourByteSignatureProvider, detectedAbiStore, config);
             return decoder.decodeInput(normalizedTarget, callData);
         }
 
@@ -350,7 +350,7 @@ public class CalldataCodecPanel extends JPanel {
             throw new IllegalArgumentException("Chain ID " + chainId + " is not configured; explorer fallback is unavailable.");
         }
 
-        AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain));
+        AbiProvider abiProvider = new AbiProvider(api, chainId, chain.getExplorer(), config.resolveExplorerAPIKey(chain), config);
         String explorerAbi = abiProvider.getAbi(contractAddressInput);
         if (explorerAbi == null || explorerAbi.isBlank()) {
             throw new IllegalArgumentException("ABI not found for contract " + contractAddressInput + " on chain ID " + chainId + ".");

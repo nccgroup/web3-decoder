@@ -389,7 +389,7 @@ public class Web3RequestContextDecoder {
             ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url(),
                     requestResponse.request().headers());
             result = DecoderResult.available(new Web3DataDecoder(proxyDetector, null, logging,
-                    new FourByteSignatureProvider(api), detectedAbiStore));
+                    new FourByteSignatureProvider(api), detectedAbiStore, config));
         } else {
             ChainInfo chainInfo = config.getChain(chainId);
             if (chainInfo == null) {
@@ -397,11 +397,11 @@ public class Web3RequestContextDecoder {
                 result = DecoderResult.unavailable(chainNotConfiguredReason(chainId));
             } else {
                 AbiProvider abiProvider = new AbiProvider(api, chainId, chainInfo.getExplorer(),
-                        config.resolveExplorerAPIKey(chainInfo));
+                        config.resolveExplorerAPIKey(chainInfo), config);
                 ProxyDetector proxyDetector = new ProxyDetector(api, requestResponse.request().url(),
                     requestResponse.request().headers());
                 result = DecoderResult.available(new Web3DataDecoder(proxyDetector, abiProvider, logging,
-                        new FourByteSignatureProvider(api), detectedAbiStore));
+                        new FourByteSignatureProvider(api), detectedAbiStore, config));
             }
         }
         cache.put(chainId, result);

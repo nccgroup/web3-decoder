@@ -97,6 +97,10 @@ class Web3RequestContextDecoderTest {
         when(api.http()).thenReturn(http);
         when(api.logging()).thenReturn(logging);
         when(http.sendRequest(any(HttpRequest.class))).thenThrow(new RuntimeException("connection refused"));
+        // External lookups gated on by default — match real config defaults so we
+        // exercise the 4byte fallback path the test was written for.
+        when(config.isFourByteLookupEnabled()).thenReturn(true);
+        when(config.isBlockExplorerLookupEnabled()).thenReturn(true);
 
         HttpRequestResponse requestResponse = mock(HttpRequestResponse.class);
         when(requestResponse.request()).thenReturn(request);

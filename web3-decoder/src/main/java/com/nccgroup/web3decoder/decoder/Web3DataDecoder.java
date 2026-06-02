@@ -5,6 +5,7 @@ import com.nccgroup.web3decoder.abi.AbiProvider;
 import com.nccgroup.web3decoder.abi.FourByteSignatureProvider;
 import com.nccgroup.web3decoder.detection.DetectedAbi;
 import com.nccgroup.web3decoder.detection.DetectedAbiStore;
+import com.nccgroup.web3decoder.persistence.ExtensionConfig;
 import com.nccgroup.web3decoder.proxies.ProxyDetector;
 
 import burp.api.montoya.logging.Logging;
@@ -17,15 +18,16 @@ public class Web3DataDecoder {
     private final AbiProvider abiProvider;
     private final FourByteSignatureProvider fourByteSignatureProvider;
     private final DetectedAbiStore detectedAbiStore;
+    private final ExtensionConfig config;
     private String lastAbiJson;
     private final Logging logging;
 
     public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider, Logging logging) {
-        this(proxyDetector, abiProvider, logging, null, null);
+        this(proxyDetector, abiProvider, logging, null, null, null);
     }
 
     public Web3DataDecoder(ProxyDetector proxyDetector, AbiProvider abiProvider, Logging logging, FourByteSignatureProvider fourByteSignatureProvider) {
-        this(proxyDetector, abiProvider, logging, fourByteSignatureProvider, null);
+        this(proxyDetector, abiProvider, logging, fourByteSignatureProvider, null, null);
     }
 
     public Web3DataDecoder(ProxyDetector proxyDetector,
@@ -33,11 +35,21 @@ public class Web3DataDecoder {
                            Logging logging,
                            FourByteSignatureProvider fourByteSignatureProvider,
                            DetectedAbiStore detectedAbiStore) {
+        this(proxyDetector, abiProvider, logging, fourByteSignatureProvider, detectedAbiStore, null);
+    }
+
+    public Web3DataDecoder(ProxyDetector proxyDetector,
+                           AbiProvider abiProvider,
+                           Logging logging,
+                           FourByteSignatureProvider fourByteSignatureProvider,
+                           DetectedAbiStore detectedAbiStore,
+                           ExtensionConfig config) {
         this.proxyDetector = proxyDetector;
         this.abiProvider = abiProvider;
         this.logging = logging;
         this.fourByteSignatureProvider = fourByteSignatureProvider;
         this.detectedAbiStore = detectedAbiStore;
+        this.config = config;
     }
 
     /**
@@ -119,12 +131,18 @@ public class Web3DataDecoder {
             if (lookupNote != null && !lookupNote.isBlank()) {
                 logging.logToError("ABI unavailable for " + contractAddress + ": " + lookupNote);
             }
-            if (fourByteSignatureProvider == null) {
+            boolean fourByteAllowed = fourByteSignatureProvider != null
+                    && (config == null || config.isFourByteLookupEnabled());
+            if (!fourByteAllowed) {
+                String reason = lookupNote;
+                if (fourByteSignatureProvider != null && config != null && !config.isFourByteLookupEnabled()) {
+                    reason = appendReason(reason, "4byte selector lookup disabled in Web3 → Settings.");
+                }
                 String base = proxyDetected
                         ? "Failed to retrieve ABI for implementation contract at " + implementationAddress
                                 + " (proxy target " + contractAddress + ")"
                         : "Failed to retrieve ABI for contract at " + contractAddress;
-                throw new Exception(appendReason(base, lookupNote));
+                throw new Exception(appendReason(base, reason));
             }
             try {
                 FourByteDecode fourByteDecode = decodeWithFourByte(inputData);
