@@ -174,6 +174,25 @@ class StructuredDecodedViewTest {
     }
 
     @Test
+    void depthAndAllowFailureAreHiddenFromBody() {
+        StructuredDecodedView v = new StructuredDecodedView();
+        v.setSource("{"
+                + "\"function\":\"poolIdToPoolKey(bytes32)\","
+                + "\"depth\":1,"
+                + "\"target\":\"0xa0ffb9c1ce1fe56963b0321b32e7a0302114058b\","
+                + "\"allowFailure\":true,"
+                + "\"args\":{\"id\":\"0xfe\"}"
+                + "}");
+        for (Component c : labelsIn(v)) {
+            if (c instanceof javax.swing.JLabel) {
+                String txt = ((javax.swing.JLabel) c).getText();
+                assertFalse("depth:".equals(txt), "depth field leaked into the body");
+                assertFalse("allowFailure:".equals(txt), "allowFailure field leaked into the body");
+            }
+        }
+    }
+
+    @Test
     void proxyFieldRendersAsProxiedChipAndIsNotInBody() {
         StructuredDecodedView v = new StructuredDecodedView();
         v.setSource("{"

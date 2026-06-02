@@ -271,6 +271,12 @@ public final class StructuredDecodedView extends JPanel {
                     || "status".equals(fk) || "proxy".equals(fk)) {
                 continue;
             }
+            // Bookkeeping the user doesn't read for: nestedCalls tracking depth (it's
+            // already visually obvious from the indentation) and Multicall3's
+            // allowFailure flag (irrelevant to whoever's reading the decoded body).
+            if ("depth".equals(fk) || "allowFailure".equals(fk)) {
+                continue;
+            }
             dn.addChild(buildField(fk, entry.getValue()));
         }
         dn.refreshAfterPopulate();
