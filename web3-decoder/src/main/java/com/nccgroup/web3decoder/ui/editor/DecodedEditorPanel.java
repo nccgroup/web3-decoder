@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JToggleButton;
@@ -18,9 +19,11 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.Insets;
 
 /**
  * Composite editor pane that wraps the existing {@link Web3JsonEditor} (the editable
@@ -125,9 +128,17 @@ public final class DecodedEditorPanel {
         return jsonEditor.selectionStart();
     }
 
-    /** Hint the displayed chain id; pass &lt;= 0 to hide the chain chip. */
+    /**
+     * Hint the chain id of the decoded request. Wires the structured view's address
+     * "explorer ↗" link to the matching block explorer. Pass &lt;= 0 to disable links.
+     */
     public void setChainHint(int chainId) {
         this.chainHint = chainId;
+        if (chainId > 0) {
+            structuredView.setAddressExplorerBuilder(addr -> BlockExplorer.addressUrl(chainId, addr));
+        } else {
+            structuredView.setAddressExplorerBuilder(null);
+        }
         refreshSummary();
     }
 
@@ -189,15 +200,10 @@ public final class DecodedEditorPanel {
         } catch (Exception ignored) {
             // Malformed JSON: leave summary empty.
         }
-        summary.update(chainHint, fn, to);
+        summary.update(fn, to);
     }
 
     private JPanel buildTopBar() {
-        JPanel top = new JPanel(new BorderLayout(10, 0));
-        top.setBorder(new EmptyBorder(7, 12, 7, 12));
-
-        top.add(summary, BorderLayout.WEST);
-
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.setOpaque(false);
 
@@ -211,7 +217,8 @@ public final class DecodedEditorPanel {
         right.add(expandBtn);
         right.add(collapseBtn);
 
-        top.add(right, BorderLayout.EAST);
+        TopBarLayoutPanel top = new TopBarLayoutPanel(summary, right);
+        top.setBorder(new EmptyBorder(7, 12, 7, 12));
         return top;
     }
 
@@ -239,31 +246,22 @@ public final class DecodedEditorPanel {
 
     // ---- inner classes ----
 
-    /** Left-side cluster: chain chip + function signature + abbreviated "to" address. */
+    /** Left-side cluster: top-level function signature + abbreviated "to" address. */
     static final class SummaryBar extends JPanel {
 
-        private final JLabel chainChip = new JLabel();
         private final JLabel fnLabel = new JLabel();
         private final JLabel toLabel = new JLabel();
 
         SummaryBar() {
             super(new FlowLayout(FlowLayout.LEFT, 9, 0));
             setOpaque(false);
-            chainChip.setOpaque(true);
-            chainChip.setBorder(new EmptyBorder(2, 9, 2, 9));
-            chainChip.setVisible(false);
             fnLabel.setVisible(false);
             toLabel.setVisible(false);
-            add(chainChip);
             add(fnLabel);
             add(toLabel);
         }
 
         void applyTheme(EditorTheme theme) {
-            chainChip.setBackground(blendChip(theme));
-            chainChip.setForeground(theme.foreground);
-            chainChip.setFont(deriveUiFont(Font.BOLD, -2));
-
             Font mono = theme.font;
             fnLabel.setForeground(theme.color(StyleKind.FUNCTION));
             fnLabel.setFont(mono.deriveFont(Font.BOLD));
@@ -271,14 +269,7 @@ public final class DecodedEditorPanel {
             toLabel.setFont(mono);
         }
 
-        void update(int chainId, String functionSignature, String toAddress) {
-            if (chainId > 0) {
-                chainChip.setText("CHAIN " + chainId);
-                chainChip.setVisible(true);
-            } else {
-                chainChip.setText("");
-                chainChip.setVisible(false);
-            }
+        void update(String functionSignature, String toAddress) {
             if (functionSignature != null && !functionSignature.isEmpty()) {
                 fnLabel.setText(functionSignature);
                 fnLabel.setVisible(true);
@@ -297,10 +288,6 @@ public final class DecodedEditorPanel {
             repaint();
         }
 
-        String chainText() {
-            return chainChip.getText();
-        }
-
         String functionText() {
             return fnLabel.getText();
         }
@@ -313,19 +300,96 @@ public final class DecodedEditorPanel {
             if (addr == null || addr.length() <= 12) return addr;
             return addr.substring(0, 6) + "…" + addr.substring(addr.length() - 4);
         }
+    }
 
-        private static Color blendChip(EditorTheme theme) {
-            Color base = UIManager.getColor("Component.borderColor");
-            if (base != null) return base;
-            Color fg = theme.foreground;
-            return new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 32);
+    /**
+     * Two-child layout for the top bar: left summary + right controls, vertically centered
+     * side-by-side when they fit; when too narrow, the controls cluster wraps above the
+     * summary so neither side gets clipped or overlaps. Reports the right preferred height
+     * for the current parent width so the enclosing BorderLayout NORTH slot resizes with it.
+     */
+    static final class TopBarLayoutPanel extends JPanel {
+
+        private static final int HGAP = 14;
+        private static final int VGAP = 6;
+
+        private final JComponent left;
+        private final JComponent right;
+
+        TopBarLayoutPanel(JComponent left, JComponent right) {
+            super(null);
+            this.left = left;
+            this.right = right;
+            setOpaque(true);
+            add(left);
+            add(right);
         }
 
-        private static Font deriveUiFont(int style, int sizeDelta) {
-            Font base = UIManager.getFont("Label.font");
-            int size = base != null ? Math.max(10, base.getSize() + sizeDelta) : 11;
-            String family = base != null ? base.getFamily() : "Dialog";
-            return new Font(family, style, size);
+        boolean isStackedForTesting() {
+            return stackedAt(currentAvailableWidth());
+        }
+
+        @Override
+        public void doLayout() {
+            Insets ins = getInsets();
+            int width = getWidth() - ins.left - ins.right;
+            int height = getHeight() - ins.top - ins.bottom;
+            Dimension lp = left.getPreferredSize();
+            Dimension rp = right.getPreferredSize();
+
+            if (!stackedAt(width)) {
+                int rowH = Math.max(lp.height, rp.height);
+                int top = ins.top + Math.max(0, (height - rowH) / 2);
+                int lY = top + (rowH - lp.height) / 2;
+                int rY = top + (rowH - rp.height) / 2;
+                left.setBounds(ins.left, lY, Math.min(lp.width, width - HGAP - rp.width), lp.height);
+                right.setBounds(ins.left + width - rp.width, rY, rp.width, rp.height);
+            } else {
+                int rw = Math.min(rp.width, width);
+                right.setBounds(ins.left + width - rw, ins.top, rw, rp.height);
+                int lw = Math.min(lp.width, width);
+                left.setBounds(ins.left, ins.top + rp.height + VGAP, lw, lp.height);
+            }
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            Insets ins = getInsets();
+            Dimension lp = left.getPreferredSize();
+            Dimension rp = right.getPreferredSize();
+            int avail = currentAvailableWidth();
+            int height = stackedAt(avail)
+                    ? rp.height + VGAP + lp.height
+                    : Math.max(lp.height, rp.height);
+            int width = Math.max(lp.width, rp.width);
+            return new Dimension(width + ins.left + ins.right, height + ins.top + ins.bottom);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            // Equal to the stacked-layout footprint so the parent doesn't squeeze us below it.
+            Insets ins = getInsets();
+            Dimension lp = left.getPreferredSize();
+            Dimension rp = right.getPreferredSize();
+            int height = rp.height + VGAP + lp.height;
+            int width = Math.max(lp.width, rp.width);
+            return new Dimension(width + ins.left + ins.right, height + ins.top + ins.bottom);
+        }
+
+        private int currentAvailableWidth() {
+            Insets ins = getInsets();
+            int w = getWidth();
+            if (w <= 0 && getParent() != null) {
+                w = getParent().getWidth();
+            }
+            return w - ins.left - ins.right;
+        }
+
+        private boolean stackedAt(int availableWidth) {
+            if (availableWidth <= 0) return false;
+            Dimension lp = left.getPreferredSize();
+            Dimension rp = right.getPreferredSize();
+            return lp.width + HGAP + rp.width > availableWidth;
         }
     }
 

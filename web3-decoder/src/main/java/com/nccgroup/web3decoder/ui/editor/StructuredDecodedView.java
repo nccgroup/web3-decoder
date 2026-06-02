@@ -22,6 +22,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -33,10 +34,12 @@ import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -74,6 +77,7 @@ public final class StructuredDecodedView extends JPanel {
 
     private EditorTheme theme = EditorTheme.resolve();
     private String lastSource;
+    private Function<String, String> addressExplorerBuilder;
 
     public StructuredDecodedView() {
         super(new BorderLayout());
@@ -107,6 +111,16 @@ public final class StructuredDecodedView extends JPanel {
         for (DisclosureNode n : rootNodes) {
             n.setExpandedRecursively(false);
         }
+    }
+
+    /**
+     * Set the function used to build the "explorer ↗" link URL for an address. When
+     * {@code null}, address rows render without an explorer link (copy still works).
+     * Triggers a rebuild so existing rows pick up the new builder.
+     */
+    public void setAddressExplorerBuilder(Function<String, String> builder) {
+        this.addressExplorerBuilder = builder;
+        rebuild();
     }
 
     @Override
@@ -338,6 +352,11 @@ public final class StructuredDecodedView extends JPanel {
         v.setFont(theme.font);
         attachCopyMenu(v, addr);
         row.add(v);
+        row.add(copyIconButton(addr));
+        String url = addressExplorerBuilder != null ? addressExplorerBuilder.apply(addr) : null;
+        if (url != null && !url.isEmpty()) {
+            row.add(explorerLink(url));
+        }
         return row;
     }
 
@@ -354,6 +373,7 @@ public final class StructuredDecodedView extends JPanel {
         bl.setFont(smallUiFont());
         bl.setForeground(theme.color(StyleKind.PUNCTUATION));
         header.add(bl);
+        header.add(copyIconButton(hex));
         row.add(header);
 
         JTextArea hexArea = wrappedTextArea(hex);
@@ -361,6 +381,72 @@ public final class StructuredDecodedView extends JPanel {
         attachCopyMenu(hexArea, hex);
         row.add(hexArea);
         return row;
+    }
+
+    /** Small "⧉" icon button — copies {@code value} to the system clipboard on click. */
+    private JButton copyIconButton(String value) {
+        JButton b = new JButton("⧉");
+        b.setName("copy-button");
+        b.setToolTipText("Copy");
+        b.setBorder(new EmptyBorder(0, 4, 0, 4));
+        b.setMargin(new Insets(0, 0, 0, 0));
+        b.setContentAreaFilled(false);
+        b.setFocusPainted(false);
+        b.setOpaque(false);
+        b.setForeground(theme.color(StyleKind.PUNCTUATION));
+        Font base = theme.font;
+        b.setFont(base.deriveFont((float) Math.max(11, base.getSize())));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(e -> copyToClipboard(value));
+        return b;
+    }
+
+    /** "explorer ↗" link that opens {@code url} in the system browser on click. */
+    private JLabel explorerLink(String url) {
+        JLabel l = new JLabel("explorer ↗");
+        l.setName("explorer-link");
+        l.setForeground(theme.color(StyleKind.SOURCE_ETHERSCAN));
+        l.setFont(smallUiFont());
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.setToolTipText(url);
+        l.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                openInBrowser(url);
+            }
+
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                l.setText("<html><u>explorer</u> ↗</html>");
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                l.setText("explorer ↗");
+            }
+        });
+        return l;
+    }
+
+    private static void copyToClipboard(String value) {
+        if (value == null) return;
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new StringSelection(value), null);
+        } catch (RuntimeException ignored) {
+            // Clipboard may be unavailable in headless tests; ignore.
+        }
+    }
+
+    private static void openInBrowser(String url) {
+        if (url == null || url.isEmpty()) return;
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI.create(url));
+            }
+        } catch (Exception ignored) {
+            // Browser launch can fail (no desktop, no handler); silently no-op.
+        }
     }
 
     private JLabel keyLabel(String key) {
@@ -403,14 +489,7 @@ public final class StructuredDecodedView extends JPanel {
     private void attachCopyMenu(JComponent c, String value) {
         JPopupMenu menu = new JPopupMenu();
         JMenuItem copy = new JMenuItem("Copy");
-        copy.addActionListener(e -> {
-            try {
-                Toolkit.getDefaultToolkit().getSystemClipboard()
-                        .setContents(new StringSelection(value), null);
-            } catch (RuntimeException ignored) {
-                // Clipboard may be unavailable in headless tests; ignore.
-            }
-        });
+        copy.addActionListener(e -> copyToClipboard(value));
         menu.add(copy);
         c.setComponentPopupMenu(menu);
         c.setCursor(Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));

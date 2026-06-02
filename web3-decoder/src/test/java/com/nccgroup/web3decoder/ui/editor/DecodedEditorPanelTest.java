@@ -73,17 +73,41 @@ class DecodedEditorPanelTest {
         p.setText("No JSON-RPC calls found.");
         assertEquals("", p.summaryForTesting().functionText());
         assertEquals("", p.summaryForTesting().toText());
-        assertEquals("", p.summaryForTesting().chainText());
     }
 
     @Test
-    void chainHintShowsAndClears() {
+    void chainHintEnablesExplorerLinkOnAddresses() {
         DecodedEditorPanel p = new DecodedEditorPanel(true, null);
-        p.setText("{\"function\":\"a()\"}");
-        p.setChainHint(56);
-        assertEquals("CHAIN 56", p.summaryForTesting().chainText());
+        // Address-only row so the structured view renders an addressRow.
+        p.setText("{\"to\":\"0xca11bde05977b3631167028862be2a173976ca11\"}");
+        // No chain set → no link.
+        assertFalse(hasNamedComponent(p.structuredViewForTesting(), "explorer-link"),
+                "explorer link should not render without a chain hint");
+        p.setChainHint(1);
+        assertTrue(hasNamedComponent(p.structuredViewForTesting(), "explorer-link"),
+                "explorer link should render after a known chain hint is set");
         p.setChainHint(-1);
-        assertEquals("", p.summaryForTesting().chainText());
+        assertFalse(hasNamedComponent(p.structuredViewForTesting(), "explorer-link"),
+                "explorer link should disappear after the chain hint is cleared");
+    }
+
+    @Test
+    void unknownChainStillRendersAddressRowButNoLink() {
+        DecodedEditorPanel p = new DecodedEditorPanel(true, null);
+        p.setText("{\"to\":\"0xca11bde05977b3631167028862be2a173976ca11\"}");
+        // 999999 isn't in BlockExplorer's table → no link, even with a hint set.
+        p.setChainHint(999999);
+        assertFalse(hasNamedComponent(p.structuredViewForTesting(), "explorer-link"));
+        // ...but a copy button still shows on the address row.
+        assertTrue(hasNamedComponent(p.structuredViewForTesting(), "copy-button"));
+    }
+
+    private static boolean hasNamedComponent(Container root, String name) {
+        for (Component c : root.getComponents()) {
+            if (name.equals(c.getName())) return true;
+            if (c instanceof Container && hasNamedComponent((Container) c, name)) return true;
+        }
+        return false;
     }
 
     @Test
