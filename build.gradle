@@ -1,0 +1,6 @@
+// Multi-project Gradle build. The buildable Burp extension lives in the
+// :web3-decoder subproject (see settings.gradle and web3-decoder/build.gradle).
+//
+// From the repo root, `./gradlew jar` builds web3-decoder/build/libs/web3-decoder.jar.
+// This root build script is intentionally empty — it exists so build-system
+// detectors (e.g. the BApp Store submission bot) recognise the repo as Gradle.
