@@ -344,7 +344,8 @@ public class Web3RequestEditor implements ExtensionProvidedHttpRequestEditor {
         try {
             JsonNode root = objectMapper.readTree(requestResponse.request().bodyToString());
             return Web3RequestContextDecoder.collectRpcItems(root).stream()
-                    .anyMatch(item -> item.method != null && item.rpcItem != null && item.rpcItem.isObject());
+                    .anyMatch(item -> item.rpcItem != null && item.rpcItem.isObject()
+                            && (item.isEthCall() || item.isSendRawTransaction()));
         } catch (Exception e) {
             return false;
         }
