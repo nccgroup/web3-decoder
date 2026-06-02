@@ -34,7 +34,7 @@ rebuilds. Releasing is documented in [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ## Screenshots
 
-This is how our improven Web3 editor tabs looks like after successfully decoding your JSON-RPC requests and responses:
+This is how our improved Web3 editor tabs look after successfully decoding your JSON-RPC requests and responses:
 
 ![Web3 decoded requests and responses](docs/screenshots/web3_editor.png)
 
