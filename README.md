@@ -64,9 +64,13 @@ The extension caches the downloaded ABIs from the block explorers like etherscan
 ## Implemented Features
 
 - Burp integration
-  - `Web3 Request` editor tab for JSON-RPC requests.
+  - `Web3 Request` editor tab for JSON-RPC requests (hidden on traffic with no `eth_call` / `eth_sendRawTransaction`).
   - `Web3 Response` editor tab for matching JSON-RPC responses.
   - Dedicated `Web3` suite tab with chain/ABI/calldata tools.
+  - Proxy history rows annotated with the decoded function signature in their note (decoded off-thread, persisted on the live history row).
+- Decoded editor experience
+  - Both editor tabs ship a structured tree view by default, with a JSON view a toggle away — the JSON remains the source of truth for re-encoding.
+  - JSON view keeps syntax + semantic highlighting, line numbers, bracket matching, live validity, and a search bar.
 - JSON-RPC request decoding
   - Decodes `eth_call` calldata into `function` + typed `args`.
   - Supports single-request and batch JSON-RPC payloads.
@@ -131,7 +135,7 @@ the extension now ships the Etherscan v2 multichain set (Ethereum, Sepolia, BNB 
 Chain, Polygon, Base, Arbitrum, Linea, Blast, Optimism, Avalanche, Gnosis, Scroll,
 Taiko, Berachain, and many more, including their testnets). The interface also lets you
 add your own chains at runtime — any chain whose block explorer exposes Etherscan-style
-APIs will work. See [Features](docs/FEATURES.md#9-chain--explorer-management-ui) for
+APIs will work. See [Features](docs/FEATURES.md#11-chain--explorer-management-ui) for
 chain management details (including migration of deprecated chain IDs).
 
 
@@ -157,7 +161,7 @@ steps (1–3) are skipped and the decoder still tries the chain-agnostic steps (
 
 ## External Services & Data Sources
 
-To decode traffic, the extension talks to a few external sources. All outbound
+To decode traffic, the extension talks to a few external sources. These are optional and you can deactivate them from the Web3 tab. All outbound
 requests are sent through Burp's own HTTP stack (`api.http().sendRequest`), so they
 respect Burp's upstream proxy/TLS settings and appear in Burp's traffic.
 
