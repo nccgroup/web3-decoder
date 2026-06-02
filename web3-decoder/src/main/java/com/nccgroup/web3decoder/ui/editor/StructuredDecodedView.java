@@ -15,6 +15,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 
@@ -34,8 +35,10 @@ import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.font.TextAttribute;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -383,49 +386,78 @@ public final class StructuredDecodedView extends JPanel {
         return row;
     }
 
-    /** Small "⧉" icon button — copies {@code value} to the system clipboard on click. */
-    private JButton copyIconButton(String value) {
-        JButton b = new JButton("⧉");
-        b.setName("copy-button");
-        b.setToolTipText("Copy");
-        b.setBorder(new EmptyBorder(0, 4, 0, 4));
-        b.setMargin(new Insets(0, 0, 0, 0));
-        b.setContentAreaFilled(false);
-        b.setFocusPainted(false);
-        b.setOpaque(false);
-        b.setForeground(theme.color(StyleKind.PUNCTUATION));
-        Font base = theme.font;
-        b.setFont(base.deriveFont((float) Math.max(11, base.getSize())));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.addActionListener(e -> copyToClipboard(value));
-        return b;
-    }
-
-    /** "explorer ↗" link that opens {@code url} in the system browser on click. */
-    private JLabel explorerLink(String url) {
-        JLabel l = new JLabel("explorer ↗");
-        l.setName("explorer-link");
-        l.setForeground(theme.color(StyleKind.SOURCE_ETHERSCAN));
-        l.setFont(smallUiFont());
-        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        l.setToolTipText(url);
+    /**
+     * Link-styled "⧉ Copy" label: hand cursor, hover underline (via font attribute, not
+     * HTML so the markup never leaks into the rendered text), click → write {@code value}
+     * to the clipboard and briefly show "✓ Copied" feedback before reverting.
+     */
+    private JLabel copyIconButton(String value) {
+        final String idle = "⧉ Copy";
+        final String done = "✓ Copied";
+        JLabel l = new JLabel(idle);
+        l.setName("copy-button");
+        l.setToolTipText("Copy to clipboard");
+        styleAsLink(l);
+        // Reserve enough width for either text so the row doesn't reflow on the swap.
+        java.awt.FontMetrics fm = l.getFontMetrics(l.getFont());
+        int w = Math.max(fm.stringWidth(idle), fm.stringWidth(done)) + 10;
+        Dimension size = new Dimension(w, l.getPreferredSize().height);
+        l.setPreferredSize(size);
+        l.setMinimumSize(size);
         l.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                openInBrowser(url);
-            }
-
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                l.setText("<html><u>explorer</u> ↗</html>");
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                l.setText("explorer ↗");
+                if (e.getButton() != MouseEvent.BUTTON1) return;
+                copyToClipboard(value);
+                l.setText(done);
+                Timer t = new Timer(1200, evt -> l.setText(idle));
+                t.setRepeats(false);
+                t.start();
             }
         });
         return l;
+    }
+
+    /**
+     * Link-styled "Open in explorer" label that opens {@code url} in the system browser
+     * on click. No arrow glyph — the Burp UI font doesn't reliably ship arrow blocks.
+     */
+    private JLabel explorerLink(String url) {
+        JLabel l = new JLabel("Open in explorer");
+        l.setName("explorer-link");
+        l.setToolTipText(url);
+        styleAsLink(l);
+        l.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) openInBrowser(url);
+            }
+        });
+        return l;
+    }
+
+    /**
+     * Make a JLabel look and behave like a hyperlink: link-color foreground, hand cursor,
+     * underline-on-hover via a Font deriveFont attribute swap. Avoids HTML labels because
+     * switching text between plain and HTML mid-life can leak raw markup.
+     */
+    private void styleAsLink(JLabel l) {
+        Font base = UIManager.getFont("Label.font");
+        final Font normal = base != null ? base : new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+        Map<TextAttribute, Object> attrs = new HashMap<>();
+        for (Map.Entry<TextAttribute, ?> e : normal.getAttributes().entrySet()) {
+            attrs.put(e.getKey(), e.getValue());
+        }
+        attrs.put(TextAttribute.UNDERLINE, TextAttribute.UNDERLINE_ON);
+        final Font underlined = normal.deriveFont(attrs);
+        l.setFont(normal);
+        l.setForeground(theme.color(StyleKind.SOURCE_ETHERSCAN));
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.setBorder(new EmptyBorder(0, 6, 0, 6));
+        l.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { l.setFont(underlined); }
+            @Override public void mouseExited(MouseEvent e) { l.setFont(normal); }
+        });
     }
 
     private static void copyToClipboard(String value) {
