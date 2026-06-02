@@ -97,16 +97,15 @@ public class Web3HistoryAnnotator implements HttpHandler {
         if (request == null || !Web3RequestSniffer.isCandidate(request.bodyToString())) {
             return ResponseReceivedAction.continueWith(responseReceived);
         }
-        int messageId = responseReceived.messageId();
         try {
-            executor.submit(() -> annotateAsync(request, messageId));
+            executor.submit(() -> annotateAsync(request));
         } catch (RejectedExecutionException ignored) {
             // Executor shut down (extension unloading) — drop this annotation request.
         }
         return ResponseReceivedAction.continueWith(responseReceived);
     }
 
-    private void annotateAsync(HttpRequest request, int messageId) {
+    private void annotateAsync(HttpRequest request) {
         try {
             // Sniff the raw body up-front: if it unambiguously identifies the method as
             // eth_sendRawTransaction, the row deserves the yellow highlight regardless of
@@ -131,7 +130,7 @@ public class Web3HistoryAnnotator implements HttpHandler {
                 }
             }
 
-            ProxyHttpRequestResponse row = findHistoryRow(messageId);
+            ProxyHttpRequestResponse row = findHistoryRow(request);
             if (row == null) {
                 return;
             }
@@ -144,14 +143,37 @@ public class Web3HistoryAnnotator implements HttpHandler {
         }
     }
 
-    private ProxyHttpRequestResponse findHistoryRow(int messageId) {
-        // Burp may not have surfaced the row in proxy().history() the instant our
-        // response handler returned — a short bounded retry covers that race.
+    /**
+     * Finds the {@link ProxyHttpRequestResponse} that corresponds to {@code request}.
+     *
+     * <p>We deliberately do <em>not</em> match by {@link HttpResponseReceived#messageId()}
+     * against {@link ProxyHttpRequestResponse#id()}: those come from different counters.
+     * {@code messageId} is Burp's global HTTP message counter (bumped by every tool —
+     * Proxy, Scanner, Repeater, Live Audit, and our own {@code api.http().sendRequest()}
+     * chain-id / Etherscan / 4byte probes). {@code id()} is the index within proxy
+     * history — it only advances when proxy actually records a row. They drift apart
+     * fast and {@code row.id() == messageId} silently lands on whatever unrelated row
+     * happens to share that number.
+     *
+     * <p>URL + body uniquely identifies the JSON-RPC call we want to annotate. If
+     * several identical requests are in history (polling endpoints), we annotate the
+     * most recent — each earlier one was annotated by its own handler invocation.
+     */
+    private ProxyHttpRequestResponse findHistoryRow(HttpRequest request) {
+        String url = request.url();
+        String body = request.bodyToString();
         for (int attempt = 0; attempt < HISTORY_LOOKUP_ATTEMPTS; attempt++) {
-            List<ProxyHttpRequestResponse> matches =
-                    api.proxy().history(row -> row.id() == messageId);
-            if (!matches.isEmpty()) {
-                return matches.get(0);
+            ProxyHttpRequestResponse latest = null;
+            for (ProxyHttpRequestResponse row : api.proxy().history(r -> {
+                HttpRequest fr = r.finalRequest();
+                return fr != null && url.equals(fr.url()) && body.equals(fr.bodyToString());
+            })) {
+                if (latest == null || row.id() > latest.id()) {
+                    latest = row;
+                }
+            }
+            if (latest != null) {
+                return latest;
             }
             try {
                 Thread.sleep(HISTORY_LOOKUP_BACKOFF_MS);
