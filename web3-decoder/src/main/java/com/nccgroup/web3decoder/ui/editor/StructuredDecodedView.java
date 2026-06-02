@@ -72,8 +72,12 @@ public final class StructuredDecodedView extends JPanel {
 
     private static final Pattern ADDRESS_PATTERN = Pattern.compile("^0x[0-9a-fA-F]{40}$");
     private static final Pattern HEX_PATTERN = Pattern.compile("^0x[0-9a-fA-F]+$");
-    /** Hex strings strictly longer than this (in chars, including "0x") render as wrapped multi-line. */
-    private static final int LONG_HEX_THRESHOLD = 64;
+    /**
+     * Threshold above which an unknown-key hex string renders in its own collapsable
+     * row. Sized so bytes32 IDs (66 chars) stay inline as a single string; raw calldata
+     * or long return blobs are larger and get the row treatment.
+     */
+    private static final int LONG_HEX_THRESHOLD = 100;
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final JPanel content = new JPanel();
@@ -274,6 +278,14 @@ public final class StructuredDecodedView extends JPanel {
         // header above already used the outer scope's normal weight.
         boolean enterBold = "args".equals(key) || "output".equals(key);
         if (enterBold) boldDepth++;
+
+        // When the object exposes a decoded nestedCalls list, the raw args/calls payload
+        // is redundant — collapse the args drawer by default so the focus stays on the
+        // decoded inner calls. The user can still click to expand.
+        boolean parentHasNestedCalls = obj.has("nestedCalls")
+                && obj.get("nestedCalls").isArray()
+                && obj.get("nestedCalls").size() > 0;
+
         try {
             Iterator<Map.Entry<String, JsonNode>> it = obj.fields();
             while (it.hasNext()) {
@@ -290,7 +302,11 @@ public final class StructuredDecodedView extends JPanel {
                 if ("depth".equals(fk) || "allowFailure".equals(fk)) {
                     continue;
                 }
-                dn.addChild(buildField(fk, entry.getValue()));
+                Component child = buildField(fk, entry.getValue());
+                if ("args".equals(fk) && parentHasNestedCalls && child instanceof DisclosureNode) {
+                    ((DisclosureNode) child).setExpanded(false);
+                }
+                dn.addChild(child);
             }
         } finally {
             if (enterBold) boldDepth--;
@@ -409,6 +425,13 @@ public final class StructuredDecodedView extends JPanel {
         return row;
     }
 
+    /**
+     * Collapsable hex row: header shows {@code key: 0xdeadbeef… N bytes [expand] [⧉]}
+     * with the full hex hidden by default. Click "expand" to reveal the wrapping
+     * full-content text area below; the link toggles back to "collapse". Matches the
+     * mock's single-line preview behaviour so callData / rawCallData / large returnData
+     * blobs no longer push the rest of the tree off-screen.
+     */
     private Component hexRow(String key, String hex) {
         JPanel row = new JPanel() {
             @Override
@@ -423,20 +446,60 @@ public final class StructuredDecodedView extends JPanel {
 
         JPanel header = newRow();
         if (key != null) header.add(keyLabel(key));
+
+        // Single-line preview shown when collapsed.
+        JLabel preview = new JLabel(shortHexPreview(hex));
+        preview.setName("hex-preview");
+        preview.setForeground(theme.color(StyleKind.HEX));
+        preview.setFont(monoFont());
+        preview.setToolTipText(hex);
+        attachCopyMenu(preview, hex);
+        header.add(preview);
+
         int bytes = hex.startsWith("0x") ? (hex.length() - 2) / 2 : hex.length() / 2;
         JLabel bl = new JLabel(bytes + " bytes");
         bl.setFont(smallUiFont());
         bl.setForeground(theme.color(StyleKind.PUNCTUATION));
         header.add(bl);
-        header.add(copyIconButton(hex));
-        row.add(header);
 
+        // Full wrapping content — hidden until the user expands.
         JTextArea hexArea = wrappedTextArea(hex);
+        hexArea.setName("hex-full");
         hexArea.setForeground(theme.color(StyleKind.HEX));
         hexArea.setFont(monoFont());
+        hexArea.setVisible(false);
         attachCopyMenu(hexArea, hex);
+
+        JLabel toggle = new JLabel("expand");
+        toggle.setName("hex-toggle");
+        toggle.setToolTipText("Show full content");
+        styleAsLink(toggle);
+        toggle.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getButton() != MouseEvent.BUTTON1) return;
+                boolean nowExpanded = !hexArea.isVisible();
+                hexArea.setVisible(nowExpanded);
+                preview.setVisible(!nowExpanded);
+                toggle.setText(nowExpanded ? "collapse" : "expand");
+                toggle.setToolTipText(nowExpanded ? "Hide full content" : "Show full content");
+                row.revalidate();
+                row.repaint();
+            }
+        });
+        header.add(toggle);
+        header.add(copyIconButton(hex));
+
+        row.add(header);
         row.add(hexArea);
         return row;
+    }
+
+    /** A short {@code 0xdeadbeef…} preview — first ~6 bytes of the hex, then ellipsis. */
+    private static String shortHexPreview(String hex) {
+        if (hex == null) return "";
+        if (hex.length() <= 14) return hex;
+        return hex.substring(0, 14) + "…";
     }
 
     /**
