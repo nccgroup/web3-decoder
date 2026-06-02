@@ -108,6 +108,15 @@ public class Web3HistoryAnnotator implements HttpHandler {
 
     private void annotateAsync(HttpRequest request, int messageId) {
         try {
+            // Sniff the raw body up-front: if it unambiguously identifies the method as
+            // eth_sendRawTransaction, the row deserves the yellow highlight regardless of
+            // whether the JSON parse / RLP decode that follows produces a useful row. That
+            // covers requests where decodeAndStore returns an empty list (malformed JSON,
+            // unexpected envelope, decoder I/O failure) — without it the highlight silently
+            // disappears even though the method is obvious from the body.
+            String bodyText = request.bodyToString();
+            boolean bodyMentionsRawTx = bodyText != null && bodyText.contains("eth_sendRawTransaction");
+
             String key = Web3RequestContextDecoder.requestKey(request);
             AnnotationNoteBuilder.Result result = (key == null) ? null : noteCache.get(key);
             if (result == null) {
@@ -127,7 +136,7 @@ public class Web3HistoryAnnotator implements HttpHandler {
                 return;
             }
             row.annotations().setNotes(result.notes());
-            if (result.isRawTransaction()) {
+            if (result.isRawTransaction() || bodyMentionsRawTx) {
                 row.annotations().setHighlightColor(HighlightColor.YELLOW);
             }
         } catch (Exception e) {

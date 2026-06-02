@@ -83,6 +83,12 @@ public final class StructuredDecodedView extends JPanel {
     private EditorTheme theme = EditorTheme.resolve();
     private String lastSource;
     private Function<String, String> addressExplorerBuilder;
+    /**
+     * Tracks how many "args"/"output" subtrees we are currently rendering inside.
+     * When &gt; 0, keys and values are drawn bold — matching the existing JSON
+     * editor convention where function-argument data is the focal payload.
+     */
+    private int boldDepth = 0;
 
     public StructuredDecodedView() {
         super(new BorderLayout());
@@ -148,6 +154,7 @@ public final class StructuredDecodedView extends JPanel {
     private void rebuild() {
         content.removeAll();
         rootNodes.clear();
+        boldDepth = 0;
 
         if (lastSource == null || lastSource.isEmpty()) {
             content.revalidate();
@@ -262,22 +269,31 @@ public final class StructuredDecodedView extends JPanel {
             dn.addHeader(new Chip("proxied", StyleKind.STATUS_PROXIED, theme));
         }
 
-        Iterator<Map.Entry<String, JsonNode>> it = obj.fields();
-        while (it.hasNext()) {
-            Map.Entry<String, JsonNode> entry = it.next();
-            String fk = entry.getKey();
-            // Fields already shown in the header — don't repeat them in the body.
-            if ("function".equals(fk) || "decodeSource".equals(fk)
-                    || "status".equals(fk) || "proxy".equals(fk)) {
-                continue;
+        // We are entering the body of "args" or "output" — bold the keys/values rendered
+        // beneath it, mirroring the JSON editor's args bold convention. The disclosure
+        // header above already used the outer scope's normal weight.
+        boolean enterBold = "args".equals(key) || "output".equals(key);
+        if (enterBold) boldDepth++;
+        try {
+            Iterator<Map.Entry<String, JsonNode>> it = obj.fields();
+            while (it.hasNext()) {
+                Map.Entry<String, JsonNode> entry = it.next();
+                String fk = entry.getKey();
+                // Fields already shown in the header — don't repeat them in the body.
+                if ("function".equals(fk) || "decodeSource".equals(fk)
+                        || "status".equals(fk) || "proxy".equals(fk)) {
+                    continue;
+                }
+                // Bookkeeping the user doesn't read for: nestedCalls tracking depth (it's
+                // already visually obvious from the indentation) and Multicall3's
+                // allowFailure flag (irrelevant to whoever's reading the decoded body).
+                if ("depth".equals(fk) || "allowFailure".equals(fk)) {
+                    continue;
+                }
+                dn.addChild(buildField(fk, entry.getValue()));
             }
-            // Bookkeeping the user doesn't read for: nestedCalls tracking depth (it's
-            // already visually obvious from the indentation) and Multicall3's
-            // allowFailure flag (irrelevant to whoever's reading the decoded body).
-            if ("depth".equals(fk) || "allowFailure".equals(fk)) {
-                continue;
-            }
-            dn.addChild(buildField(fk, entry.getValue()));
+        } finally {
+            if (enterBold) boldDepth--;
         }
         dn.refreshAfterPopulate();
         return dn;
@@ -351,7 +367,7 @@ public final class StructuredDecodedView extends JPanel {
         if (key != null) row.add(keyLabel(key));
         JLabel v = new JLabel(value);
         v.setForeground(theme.color(valueKind));
-        v.setFont(theme.font);
+        v.setFont(monoFont());
         row.add(v);
         return row;
     }
@@ -382,7 +398,7 @@ public final class StructuredDecodedView extends JPanel {
         if (key != null) row.add(keyLabel(key));
         JLabel v = new JLabel(addr);
         v.setForeground(theme.color(StyleKind.ADDRESS));
-        v.setFont(theme.font);
+        v.setFont(monoFont());
         attachCopyMenu(v, addr);
         row.add(v);
         row.add(copyIconButton(addr));
@@ -417,6 +433,7 @@ public final class StructuredDecodedView extends JPanel {
 
         JTextArea hexArea = wrappedTextArea(hex);
         hexArea.setForeground(theme.color(StyleKind.HEX));
+        hexArea.setFont(monoFont());
         attachCopyMenu(hexArea, hex);
         row.add(hexArea);
         return row;
@@ -551,8 +568,14 @@ public final class StructuredDecodedView extends JPanel {
     private JLabel keyLabel(String key) {
         JLabel l = new JLabel(key + ":");
         l.setForeground(theme.color(StyleKind.KEY));
-        l.setFont(theme.font);
+        l.setFont(monoFont());
         return l;
+    }
+
+    /** Theme mono font, bold when we are rendering inside an args/output subtree. */
+    private Font monoFont() {
+        Font base = theme.font;
+        return boldDepth > 0 ? base.deriveFont(Font.BOLD) : base;
     }
 
     private JPanel newRow() {
