@@ -32,6 +32,16 @@ The extension JAR is always written to a constant path — `web3-decoder/build/l
 regardless of version, so you can point Burp at it once and let it auto-reload on
 rebuilds. Releasing is documented in [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## Screenshots
+
+This is how our improven Web3 editor tabs looks like after successfully decoding your JSON-RPC requests and responses:
+
+![Web3 decoded requests and responses](docs/screenshots/web3_editor.png)
+
+Below the redesigned Web3 Tab, with all the settings, detected ABIs, and more! (Thanks Claude Design!)
+
+![Web3 Tab](docs/screenshots/web3_tab.png)
+
 ## Documentation
 
 Detailed documentation lives in the [`docs/`](docs/) folder:
