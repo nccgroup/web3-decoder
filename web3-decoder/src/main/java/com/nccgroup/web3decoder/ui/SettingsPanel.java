@@ -85,19 +85,34 @@ class SettingsPanel extends JPanel {
         col.setLayout(new BoxLayout(col, BoxLayout.Y_AXIS));
         col.setOpaque(false);
         col.add(sectionLabel("External data sources"));
-        col.add(toggle(
+
+        JPanel toggleRow = new JPanel();
+        toggleRow.setLayout(new BoxLayout(toggleRow, BoxLayout.X_AXIS));
+        toggleRow.setOpaque(false);
+        toggleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel blockExplorer = toggle(
                 "Search ABIs in Block Explorers",
                 "Fetch verified contract ABIs from Etherscan-compatible explorers.",
                 true,
                 config.isBlockExplorerLookupEnabled(),
-                config::setBlockExplorerLookupEnabled));
-        col.add(Box.createVerticalStrut(4));
-        col.add(toggle(
+                config::setBlockExplorerLookupEnabled);
+        blockExplorer.setAlignmentY(Component.TOP_ALIGNMENT);
+        toggleRow.add(blockExplorer);
+
+        toggleRow.add(Box.createHorizontalStrut(22));
+
+        JPanel fourByte = toggle(
                 "Search selectors in 4Byte database",
                 "Resolve unknown function selectors via the 4byte.directory API.",
                 true,
                 config.isFourByteLookupEnabled(),
-                config::setFourByteLookupEnabled));
+                config::setFourByteLookupEnabled);
+        fourByte.setAlignmentY(Component.TOP_ALIGNMENT);
+        toggleRow.add(fourByte);
+
+        toggleRow.add(Box.createHorizontalGlue());
+        col.add(toggleRow);
         return col;
     }
 
