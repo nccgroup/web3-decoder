@@ -51,10 +51,10 @@ public final class DecodedEditorPanel {
     private final Web3JsonEditor jsonEditor;
     private final StructuredDecodedView structuredView = new StructuredDecodedView();
     private final SummaryBar summary = new SummaryBar();
-    private final JToggleButton structuredBtn = new JToggleButton("Structured · read-only", true);
-    private final JToggleButton jsonBtn = new JToggleButton("JSON · editable");
-    private final JButton expandBtn = new JButton("Expand all");
-    private final JButton collapseBtn = new JButton("Collapse all");
+    private final JToggleButton structuredBtn = new JToggleButton("Structured", true);
+    private final JToggleButton jsonBtn = new JToggleButton("JSON");
+    private final JButton expandBtn = new JButton("Expand");
+    private final JButton collapseBtn = new JButton("Collapse");
     private final CardLayout cards = new CardLayout();
     private final JPanel body = new JPanel(cards);
 
@@ -150,19 +150,29 @@ public final class DecodedEditorPanel {
         group.add(jsonBtn);
         structuredBtn.addActionListener(e -> showCard(CARD_STRUCTURED));
         jsonBtn.addActionListener(e -> showCard(CARD_JSON));
+        Font small = compactButtonFont();
         for (JToggleButton b : new JToggleButton[] { structuredBtn, jsonBtn }) {
             b.setFocusPainted(false);
-            b.setMargin(new java.awt.Insets(3, 11, 3, 11));
+            b.setMargin(new Insets(2, 8, 2, 8));
+            if (small != null) b.setFont(small);
         }
     }
 
     private void wireExpandCollapse() {
         expandBtn.addActionListener(e -> structuredView.expandAll());
         collapseBtn.addActionListener(e -> structuredView.collapseAll());
+        Font small = compactButtonFont();
         for (JButton b : new JButton[] { expandBtn, collapseBtn }) {
             b.setFocusPainted(false);
-            b.setMargin(new java.awt.Insets(3, 10, 3, 10));
+            b.setMargin(new Insets(2, 8, 2, 8));
+            if (small != null) b.setFont(small);
         }
+    }
+
+    private static Font compactButtonFont() {
+        Font base = UIManager.getFont("Button.font");
+        if (base == null) return null;
+        return base.deriveFont((float) Math.max(11, base.getSize() - 1));
     }
 
     private void showCard(String name) {
@@ -204,7 +214,7 @@ public final class DecodedEditorPanel {
     }
 
     private JPanel buildTopBar() {
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.setOpaque(false);
 
         JPanel seg = new JPanel(new GridLayout(1, 2, 0, 0));
@@ -218,7 +228,7 @@ public final class DecodedEditorPanel {
         right.add(collapseBtn);
 
         TopBarLayoutPanel top = new TopBarLayoutPanel(summary, right);
-        top.setBorder(new EmptyBorder(7, 12, 7, 12));
+        top.setBorder(new EmptyBorder(6, 12, 6, 12));
         return top;
     }
 
@@ -345,10 +355,12 @@ public final class DecodedEditorPanel {
                 left.setBounds(ins.left, lY, Math.min(lp.width, width - HGAP - rp.width), lp.height);
                 right.setBounds(ins.left + width - rp.width, rY, rp.width, rp.height);
             } else {
-                int rw = Math.min(rp.width, width);
-                right.setBounds(ins.left + width - rw, ins.top, rw, rp.height);
+                // Title on top, controls below — keeps the most identifying signal anchored
+                // to the natural reading position rather than tucking it under the buttons.
                 int lw = Math.min(lp.width, width);
-                left.setBounds(ins.left, ins.top + rp.height + VGAP, lw, lp.height);
+                left.setBounds(ins.left, ins.top, lw, lp.height);
+                int rw = Math.min(rp.width, width);
+                right.setBounds(ins.left + width - rw, ins.top + lp.height + VGAP, rw, rp.height);
             }
         }
 

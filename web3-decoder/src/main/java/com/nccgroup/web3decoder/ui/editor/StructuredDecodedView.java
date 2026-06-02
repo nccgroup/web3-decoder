@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -19,6 +20,7 @@ import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -387,20 +389,19 @@ public final class StructuredDecodedView extends JPanel {
     }
 
     /**
-     * Link-styled "⧉ Copy" label: hand cursor, hover underline (via font attribute, not
-     * HTML so the markup never leaks into the rendered text), click → write {@code value}
-     * to the clipboard and briefly show "✓ Copied" feedback before reverting.
+     * Icon-only "⧉" copy label. Click → write {@code value} to the clipboard and briefly
+     * swap to "✓" feedback before reverting. Width is locked so the row doesn't reflow
+     * during the swap.
      */
     private JLabel copyIconButton(String value) {
-        final String idle = "⧉ Copy";
-        final String done = "✓ Copied";
+        final String idle = "⧉";
+        final String done = "✓";
         JLabel l = new JLabel(idle);
         l.setName("copy-button");
         l.setToolTipText("Copy to clipboard");
         styleAsLink(l);
-        // Reserve enough width for either text so the row doesn't reflow on the swap.
         java.awt.FontMetrics fm = l.getFontMetrics(l.getFont());
-        int w = Math.max(fm.stringWidth(idle), fm.stringWidth(done)) + 10;
+        int w = Math.max(fm.stringWidth(idle), fm.stringWidth(done)) + 14;
         Dimension size = new Dimension(w, l.getPreferredSize().height);
         l.setPreferredSize(size);
         l.setMinimumSize(size);
@@ -419,14 +420,19 @@ public final class StructuredDecodedView extends JPanel {
     }
 
     /**
-     * Link-styled "Open in explorer" label that opens {@code url} in the system browser
-     * on click. No arrow glyph — the Burp UI font doesn't reliably ship arrow blocks.
+     * "explorer ↗" link. The arrow is a custom-painted Icon so it renders identically
+     * regardless of whether the L&F's UI font ships the U+2197 glyph. Click → open
+     * {@code url} in the system browser.
      */
     private JLabel explorerLink(String url) {
-        JLabel l = new JLabel("Open in explorer");
+        JLabel l = new JLabel("explorer");
         l.setName("explorer-link");
         l.setToolTipText(url);
         styleAsLink(l);
+        int iconSize = Math.max(9, l.getFont().getSize() - 2);
+        l.setIcon(makeNeArrowIcon(theme.color(StyleKind.SOURCE_ETHERSCAN), iconSize));
+        l.setHorizontalTextPosition(SwingConstants.LEADING);
+        l.setIconTextGap(3);
         l.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -434,6 +440,33 @@ public final class StructuredDecodedView extends JPanel {
             }
         });
         return l;
+    }
+
+    /** A simple painted north-east arrow ↗ — antialiased, color-bound to the link's foreground. */
+    private static Icon makeNeArrowIcon(Color color, int size) {
+        return new Icon() {
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(color);
+                int inset = 1;
+                int x1 = x + inset, y1 = y + size - inset;
+                int x2 = x + size - inset, y2 = y + inset;
+                g2.drawLine(x1, y1, x2, y2);
+                int head = Math.max(3, size * 2 / 5);
+                g2.drawLine(x2, y2, x2 - head, y2);
+                g2.drawLine(x2, y2, x2, y2 + head);
+                g2.dispose();
+            }
+
+            @Override
+            public int getIconWidth() { return size; }
+
+            @Override
+            public int getIconHeight() { return size; }
+        };
     }
 
     /**
