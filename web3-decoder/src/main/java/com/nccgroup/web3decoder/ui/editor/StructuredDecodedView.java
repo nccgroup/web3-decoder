@@ -255,16 +255,25 @@ public final class StructuredDecodedView extends JPanel {
             }
         }
 
+        // Presence of a "proxy" field means the call went through a proxy contract — surface
+        // that as a chip in the header instead of showing the (often empty / unilluminating)
+        // proxy details as a body field.
+        if (obj.has("proxy")) {
+            dn.addHeader(new Chip("proxied", StyleKind.STATUS_PROXIED, theme));
+        }
+
         Iterator<Map.Entry<String, JsonNode>> it = obj.fields();
         while (it.hasNext()) {
             Map.Entry<String, JsonNode> entry = it.next();
             String fk = entry.getKey();
             // Fields already shown in the header — don't repeat them in the body.
-            if ("function".equals(fk) || "decodeSource".equals(fk) || "status".equals(fk)) {
+            if ("function".equals(fk) || "decodeSource".equals(fk)
+                    || "status".equals(fk) || "proxy".equals(fk)) {
                 continue;
             }
             dn.addChild(buildField(fk, entry.getValue()));
         }
+        dn.refreshAfterPopulate();
         return dn;
     }
 
@@ -273,9 +282,15 @@ public final class StructuredDecodedView extends JPanel {
             return scalarRow(key, "null", StyleKind.BOOL_NULL);
         }
         if (value.isObject()) {
+            if (value.size() == 0) {
+                return scalarRow(key, "{ }", StyleKind.PUNCTUATION);
+            }
             return buildObjectNode((com.fasterxml.jackson.databind.node.ObjectNode) value, key, null);
         }
         if (value.isArray()) {
+            if (value.size() == 0) {
+                return scalarRow(key, "[ ]", StyleKind.PUNCTUATION);
+            }
             return buildArrayField(key, value);
         }
         return buildScalarRow(key, value);
@@ -296,6 +311,7 @@ public final class StructuredDecodedView extends JPanel {
             }
             i++;
         }
+        dn.refreshAfterPopulate();
         return dn;
     }
 
@@ -335,7 +351,13 @@ public final class StructuredDecodedView extends JPanel {
     }
 
     private Component errorTextRow(String key, String text) {
-        JPanel row = new JPanel(new BorderLayout(6, 0));
+        JPanel row = new JPanel(new BorderLayout(6, 0)) {
+            @Override
+            public Dimension getMaximumSize() {
+                Dimension pref = getPreferredSize();
+                return new Dimension(Integer.MAX_VALUE, pref.height);
+            }
+        };
         row.setOpaque(false);
         row.setAlignmentX(LEFT_ALIGNMENT);
         if (key != null) {
@@ -366,7 +388,13 @@ public final class StructuredDecodedView extends JPanel {
     }
 
     private Component hexRow(String key, String hex) {
-        JPanel row = new JPanel();
+        JPanel row = new JPanel() {
+            @Override
+            public Dimension getMaximumSize() {
+                Dimension pref = getPreferredSize();
+                return new Dimension(Integer.MAX_VALUE, pref.height);
+            }
+        };
         row.setLayout(new BoxLayout(row, BoxLayout.Y_AXIS));
         row.setOpaque(false);
         row.setAlignmentX(LEFT_ALIGNMENT);
@@ -486,7 +514,7 @@ public final class StructuredDecodedView extends JPanel {
         l.setFont(normal);
         l.setForeground(theme.color(StyleKind.SOURCE_ETHERSCAN));
         l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        l.setBorder(new EmptyBorder(0, 6, 0, 6));
+        l.setBorder(new EmptyBorder(0, 2, 0, 2));
         l.addMouseListener(new MouseAdapter() {
             @Override public void mouseEntered(MouseEvent e) { l.setFont(underlined); }
             @Override public void mouseExited(MouseEvent e) { l.setFont(normal); }
@@ -522,11 +550,18 @@ public final class StructuredDecodedView extends JPanel {
     }
 
     private JPanel newRow() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 1));
+        // BoxLayout.Y_AXIS distributes vertical slack into any child whose maximum height
+        // exceeds its preferred height. Clamp it dynamically so rows stay tight even when
+        // sibling disclosures collapse/expand and free up space.
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1)) {
+            @Override
+            public Dimension getMaximumSize() {
+                Dimension pref = getPreferredSize();
+                return new Dimension(Integer.MAX_VALUE, pref.height);
+            }
+        };
         p.setOpaque(false);
         p.setAlignmentX(LEFT_ALIGNMENT);
-        // Allow horizontal stretch under BoxLayout.Y_AXIS so the FlowLayout has room to wrap items.
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, p.getPreferredSize().height));
         return p;
     }
 
@@ -675,8 +710,12 @@ public final class StructuredDecodedView extends JPanel {
 
         void setExpanded(boolean v) {
             expanded = v;
-            caret.setText(v ? "▾" : "▸");
-            children.setVisible(v);
+            boolean hasBody = children.getComponentCount() > 0;
+            caret.setVisible(hasBody);
+            if (hasBody) {
+                caret.setText(v ? "▾" : "▸");
+                children.setVisible(v);
+            }
             revalidate();
             repaint();
         }
@@ -692,6 +731,21 @@ public final class StructuredDecodedView extends JPanel {
                     ((DisclosureNode) c).setExpandedRecursively(v);
                 }
             }
+        }
+
+        /**
+         * Re-applies visibility state after the body has been populated. Hides the caret
+         * and the children area when there's nothing to disclose so an empty drawer
+         * doesn't leave a blank gap below the header.
+         */
+        void refreshAfterPopulate() {
+            setExpanded(expanded);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, pref.height);
         }
 
         void addHeader(Component c) {

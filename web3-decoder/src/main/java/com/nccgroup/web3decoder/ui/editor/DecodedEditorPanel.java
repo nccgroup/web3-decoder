@@ -72,9 +72,9 @@ public final class DecodedEditorPanel {
         }
     };
 
+    private TopBarLayoutPanel topBar;
     private EditorTheme theme = EditorTheme.resolve();
     private String currentText = "";
-    private int chainHint = -1;
     private String currentCard = CARD_STRUCTURED;
 
     public DecodedEditorPanel(boolean editable, Logging logging) {
@@ -86,7 +86,7 @@ public final class DecodedEditorPanel {
         wireToggles();
         wireExpandCollapse();
 
-        JPanel topBar = buildTopBar();
+        buildTopBar();
         panel.add(topBar, BorderLayout.NORTH);
         panel.add(body, BorderLayout.CENTER);
 
@@ -133,7 +133,6 @@ public final class DecodedEditorPanel {
      * "explorer ↗" link to the matching block explorer. Pass &lt;= 0 to disable links.
      */
     public void setChainHint(int chainId) {
-        this.chainHint = chainId;
         if (chainId > 0) {
             structuredView.setAddressExplorerBuilder(addr -> BlockExplorer.addressUrl(chainId, addr));
         } else {
@@ -218,18 +217,24 @@ public final class DecodedEditorPanel {
         right.setOpaque(false);
 
         JPanel seg = new JPanel(new GridLayout(1, 2, 0, 0));
-        seg.setBorder(BorderFactory.createLineBorder(UIManager.getColor("Component.borderColor") != null
-                ? UIManager.getColor("Component.borderColor")
-                : new Color(80, 84, 88)));
+        seg.setBorder(BorderFactory.createLineBorder(borderColor()));
         seg.add(jsonBtn);
         seg.add(structuredBtn);
         right.add(seg);
         right.add(expandBtn);
         right.add(collapseBtn);
 
-        TopBarLayoutPanel top = new TopBarLayoutPanel(summary, right);
-        top.setBorder(new EmptyBorder(6, 12, 6, 12));
-        return top;
+        topBar = new TopBarLayoutPanel(summary, right);
+        applyTopBarChrome();
+        return topBar;
+    }
+
+    private void applyTopBarChrome() {
+        if (topBar == null) return;
+        topBar.setBackground(headerBg());
+        topBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, borderColor()),
+                new EmptyBorder(6, 12, 6, 12)));
     }
 
     private void applyTheme() {
@@ -238,13 +243,18 @@ public final class DecodedEditorPanel {
         panel.setBackground(bg);
         for (Component c : panel.getComponents()) {
             if (c instanceof JPanel) {
-                c.setBackground(bg);
                 ((JPanel) c).setOpaque(true);
+                // The top bar paints itself with the header background; everything else
+                // inherits the panel background.
+                if (c != topBar) {
+                    c.setBackground(bg);
+                }
                 for (Component cc : ((JPanel) c).getComponents()) {
-                    if (cc instanceof JPanel) cc.setBackground(bg);
+                    if (cc instanceof JPanel && cc != topBar) cc.setBackground(bg);
                 }
             }
         }
+        applyTopBarChrome();
         summary.applyTheme(theme);
         panel.repaint();
     }
@@ -252,6 +262,24 @@ public final class DecodedEditorPanel {
     private Color panelBg() {
         Color c = UIManager.getColor("Panel.background");
         return c != null ? c : theme.background;
+    }
+
+    private Color headerBg() {
+        // The "header strip" colour FlatLaf uses for table headers and tab strips —
+        // a slightly darker (dark theme) or lighter (light theme) shade than the panel
+        // body, exactly the visual separation the mock calls for.
+        Color c = UIManager.getColor("TableHeader.background");
+        if (c != null) return c;
+        c = UIManager.getColor("ToolBar.background");
+        if (c != null) return c;
+        return panelBg();
+    }
+
+    private Color borderColor() {
+        Color c = UIManager.getColor("Component.borderColor");
+        if (c != null) return c;
+        c = UIManager.getColor("Separator.foreground");
+        return c != null ? c : new Color(80, 84, 88);
     }
 
     // ---- inner classes ----

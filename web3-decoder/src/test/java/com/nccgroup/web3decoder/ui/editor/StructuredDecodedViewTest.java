@@ -174,6 +174,62 @@ class StructuredDecodedViewTest {
     }
 
     @Test
+    void proxyFieldRendersAsProxiedChipAndIsNotInBody() {
+        StructuredDecodedView v = new StructuredDecodedView();
+        v.setSource("{"
+                + "\"function\":\"swap()\","
+                + "\"proxy\":{\"implementation\":\"0xabc\"},"
+                + "\"decodeSource\":\"cache\""
+                + "}");
+        assertTrue(chipsIn(v).stream().anyMatch(c -> c.kind() == StyleKind.STATUS_PROXIED),
+                "expected PROXIED chip in header when proxy field present");
+        // Walk the disclosure body and confirm no "proxy:" key row was rendered.
+        boolean leakedProxyKey = false;
+        for (java.awt.Component c : labelsIn(v)) {
+            if (c instanceof javax.swing.JLabel) {
+                String txt = ((javax.swing.JLabel) c).getText();
+                if (txt != null && txt.startsWith("proxy")) {
+                    leakedProxyKey = true;
+                    break;
+                }
+            }
+        }
+        assertFalse(leakedProxyKey, "proxy field should not be rendered as a body row");
+    }
+
+    @Test
+    void emptyObjectFieldRendersAsSingleScalarRow() {
+        StructuredDecodedView v = new StructuredDecodedView();
+        v.setSource("{\"function\":\"x()\",\"args\":{}}");
+        // The "args" should NOT produce a nested disclosure node.
+        boolean argsHasDisclosure = disclosuresIn(v).stream().anyMatch(d -> {
+            for (java.awt.Component c : d.headerForTesting().getComponents()) {
+                if (c instanceof javax.swing.JLabel
+                        && "args:".equals(((javax.swing.JLabel) c).getText())) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        assertFalse(argsHasDisclosure, "empty args should render inline, not as a disclosure");
+    }
+
+    private static List<java.awt.Component> labelsIn(java.awt.Container root) {
+        List<java.awt.Component> out = new ArrayList<>();
+        collectAll(root, out);
+        return out;
+    }
+
+    private static void collectAll(java.awt.Container c, List<java.awt.Component> out) {
+        for (java.awt.Component child : c.getComponents()) {
+            out.add(child);
+            if (child instanceof java.awt.Container) {
+                collectAll((java.awt.Container) child, out);
+            }
+        }
+    }
+
+    @Test
     void setSourceCanBeCalledRepeatedlyWithDifferentShapes() {
         StructuredDecodedView v = new StructuredDecodedView();
         v.setSource("{\"function\":\"a()\"}");

@@ -84,12 +84,14 @@ final class EditorTheme {
             t.tokenColors.put(StyleKind.SOURCE_BUILTIN,   new Color(126, 156, 216));
             t.tokenColors.put(StyleKind.STATUS_OK,        new Color(92, 192, 138));
             t.tokenColors.put(StyleKind.STATUS_SKIPPED,   new Color(224, 163, 94));
+            t.tokenColors.put(StyleKind.STATUS_PROXIED,   new Color(200, 157, 224));
             t.tokenBackgrounds.put(StyleKind.SOURCE_CACHE,     new Color(92, 192, 138, 33));
             t.tokenBackgrounds.put(StyleKind.SOURCE_ETHERSCAN, new Color(79, 182, 199, 33));
             t.tokenBackgrounds.put(StyleKind.SOURCE_FOURBYTE,  new Color(224, 163, 94, 36));
             t.tokenBackgrounds.put(StyleKind.SOURCE_BUILTIN,   new Color(126, 156, 216, 36));
             t.tokenBackgrounds.put(StyleKind.STATUS_OK,        new Color(92, 192, 138, 33));
             t.tokenBackgrounds.put(StyleKind.STATUS_SKIPPED,   new Color(224, 163, 94, 36));
+            t.tokenBackgrounds.put(StyleKind.STATUS_PROXIED,   new Color(200, 157, 224, 36));
             t.tokenBackgrounds.put(StyleKind.ERROR,            new Color(235, 110, 100, 36));
         } else {
             t.currentLine = new Color(0, 0, 0, 12);
@@ -113,12 +115,14 @@ final class EditorTheme {
             t.tokenColors.put(StyleKind.SOURCE_BUILTIN,   new Color(63, 95, 168));
             t.tokenColors.put(StyleKind.STATUS_OK,        new Color(31, 157, 87));
             t.tokenColors.put(StyleKind.STATUS_SKIPPED,   new Color(182, 106, 19));
+            t.tokenColors.put(StyleKind.STATUS_PROXIED,   new Color(124, 77, 196));
             t.tokenBackgrounds.put(StyleKind.SOURCE_CACHE,     new Color(31, 157, 87, 25));
             t.tokenBackgrounds.put(StyleKind.SOURCE_ETHERSCAN, new Color(29, 133, 151, 25));
             t.tokenBackgrounds.put(StyleKind.SOURCE_FOURBYTE,  new Color(182, 106, 19, 30));
             t.tokenBackgrounds.put(StyleKind.SOURCE_BUILTIN,   new Color(63, 95, 168, 25));
             t.tokenBackgrounds.put(StyleKind.STATUS_OK,        new Color(31, 157, 87, 25));
             t.tokenBackgrounds.put(StyleKind.STATUS_SKIPPED,   new Color(182, 106, 19, 30));
+            t.tokenBackgrounds.put(StyleKind.STATUS_PROXIED,   new Color(124, 77, 196, 25));
             t.tokenBackgrounds.put(StyleKind.ERROR,            new Color(190, 40, 40, 25));
         }
         t.tokenColors.put(StyleKind.PLAIN, fg);
