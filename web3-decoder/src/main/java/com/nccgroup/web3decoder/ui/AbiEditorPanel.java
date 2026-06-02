@@ -2,16 +2,15 @@
 package com.nccgroup.web3decoder.ui;
 
 import burp.api.montoya.MontoyaApi;
-import burp.api.montoya.core.ByteArray;
-import burp.api.montoya.ui.editor.RawEditor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.nccgroup.web3decoder.ui.editor.Web3JsonEditor;
 
 import javax.swing.*;
 import java.awt.*;
 
 public class AbiEditorPanel extends JPanel {
-    private final RawEditor abiEditor;
+    private final Web3JsonEditor abiEditor;
     private JButton saveButton;
     private JLabel chainAndContractLabel; // Label for chain ID and contract address
 
@@ -41,7 +40,7 @@ public class AbiEditorPanel extends JPanel {
      * @param api The MontoyaApi instance.
      */
     public AbiEditorPanel(MontoyaApi api) {
-        this.abiEditor = api.userInterface().createRawEditor();
+        this.abiEditor = new Web3JsonEditor(true, api.logging());
         initializeUI();
     }
 
@@ -68,7 +67,7 @@ public class AbiEditorPanel extends JPanel {
 
         // ABI Editor body fills the panel.
         abiEditor.setEditable(true);
-        add(abiEditor.uiComponent(), BorderLayout.CENTER);
+        add(abiEditor.getComponent(), BorderLayout.CENTER);
     }
 
     /** Subtitle label intended for the host PanelHeader's subtitle slot. */
@@ -107,7 +106,7 @@ public class AbiEditorPanel extends JPanel {
         String formattedAbi = formatJson(abi);
 
         // Set the ABI content in the editor
-        abiEditor.setContents(ByteArray.byteArray(formattedAbi.getBytes()));
+        abiEditor.setText(formattedAbi);
         abiEditor.setEditable(true);
 
         // Enable or disable the Save button based on whether a valid ABI is loaded
@@ -128,7 +127,7 @@ public class AbiEditorPanel extends JPanel {
         this.currentChainId = -1;
         this.currentContractAddress = null;
         String formattedAbi = formatJson(abi);
-        abiEditor.setContents(ByteArray.byteArray(formattedAbi.getBytes()));
+        abiEditor.setText(formattedAbi);
         abiEditor.setEditable(false);
         saveButton.setEnabled(false);
         String shortFp = fingerprint == null || fingerprint.length() < 12
@@ -145,8 +144,7 @@ public class AbiEditorPanel extends JPanel {
      */
     private void saveAbi() {
         if (abiSaveListener != null) {
-            byte[] editedAbiBytes = abiEditor.getContents().getBytes();
-            String editedAbi = new String(editedAbiBytes).trim();
+            String editedAbi = abiEditor.getText().trim();
 
             // Validate that the edited ABI is valid JSON
             if (!isValidJson(editedAbi)) {
