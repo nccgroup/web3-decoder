@@ -79,15 +79,60 @@ class JsonStyleScannerTest {
     }
 
     @Test
-    void skippedStatusIsError() {
+    void skippedStatusIsSkipped() {
         String json = "{\"status\":\"skipped\"}";
-        assertEquals(StyleKind.ERROR, kindAt(scanner.scan(json), json.indexOf("\"skipped\"")));
+        assertEquals(StyleKind.STATUS_SKIPPED,
+                kindAt(scanner.scan(json), json.indexOf("\"skipped\"")));
     }
 
     @Test
-    void decodedStatusIsPlainString() {
+    void decodedStatusIsStatusOk() {
         String json = "{\"status\":\"decoded\"}";
-        assertEquals(StyleKind.STRING, kindAt(scanner.scan(json), json.indexOf("\"decoded\"")));
+        assertEquals(StyleKind.STATUS_OK,
+                kindAt(scanner.scan(json), json.indexOf("\"decoded\"")));
+    }
+
+    @Test
+    void decodeSourceCacheIsSourceCache() {
+        String json = "{\"decodeSource\":\"cache\"}";
+        assertEquals(StyleKind.SOURCE_CACHE,
+                kindAt(scanner.scan(json), json.indexOf("\"cache\"")));
+    }
+
+    @Test
+    void decodeSourceEtherscanIsSourceEtherscan() {
+        String json = "{\"decodeSource\":\"etherscan\"}";
+        assertEquals(StyleKind.SOURCE_ETHERSCAN,
+                kindAt(scanner.scan(json), json.indexOf("\"etherscan\"")));
+    }
+
+    @Test
+    void decodeSourceFourbyteIsSourceFourbyte() {
+        String json = "{\"decodeSource\":\"4byte\"}";
+        assertEquals(StyleKind.SOURCE_FOURBYTE,
+                kindAt(scanner.scan(json), json.indexOf("\"4byte\"")));
+    }
+
+    @Test
+    void decodeSourceBuiltinIsSourceBuiltin() {
+        String json = "{\"decodeSource\":\"builtin\"}";
+        assertEquals(StyleKind.SOURCE_BUILTIN,
+                kindAt(scanner.scan(json), json.indexOf("\"builtin\"")));
+    }
+
+    @Test
+    void decodeSourceUnknownFallsBackToString() {
+        String json = "{\"decodeSource\":\"manual\"}";
+        assertEquals(StyleKind.STRING,
+                kindAt(scanner.scan(json), json.indexOf("\"manual\"")));
+    }
+
+    @Test
+    void decodeSourceInsideArgsIsBoldAndKind() {
+        String json = "{\"args\":{\"decodeSource\":\"cache\"}}";
+        StyleSpan span = spanAt(scanner.scan(json), json.indexOf("\"cache\""));
+        assertEquals(StyleKind.SOURCE_CACHE, span.kind);
+        assertTrue(span.bold);
     }
 
     @Test

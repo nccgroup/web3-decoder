@@ -134,8 +134,22 @@ public final class JsonStyleScanner {
         String key = top != null ? top.pendingKey : null;
         if ("function".equals(key)) return StyleKind.FUNCTION;
         if ("reason".equals(key)) return StyleKind.ERROR;
-        if ("status".equals(key) && ("error".equals(content) || "skipped".equals(content))) {
-            return StyleKind.ERROR;
+        if ("status".equals(key)) {
+            switch (content) {
+                case "decoded": return StyleKind.STATUS_OK;
+                case "skipped": return StyleKind.STATUS_SKIPPED;
+                case "error":   return StyleKind.ERROR;
+                default: break;
+            }
+        }
+        if ("decodeSource".equals(key)) {
+            switch (content) {
+                case "cache":     return StyleKind.SOURCE_CACHE;
+                case "etherscan": return StyleKind.SOURCE_ETHERSCAN;
+                case "4byte":     return StyleKind.SOURCE_FOURBYTE;
+                case "builtin":   return StyleKind.SOURCE_BUILTIN;
+                default: break;
+            }
         }
         if (ADDRESS.matcher(content).matches()) return StyleKind.ADDRESS;
         if (HEX.matcher(content).matches()) return StyleKind.HEX;

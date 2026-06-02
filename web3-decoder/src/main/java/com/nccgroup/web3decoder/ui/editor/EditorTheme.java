@@ -26,6 +26,7 @@ final class EditorTheme {
     Font font;
 
     private final Map<StyleKind, Color> tokenColors = new EnumMap<>(StyleKind.class);
+    private final Map<StyleKind, Color> tokenBackgrounds = new EnumMap<>(StyleKind.class);
 
     private EditorTheme() {
     }
@@ -33,6 +34,11 @@ final class EditorTheme {
     Color color(StyleKind kind) {
         Color c = tokenColors.get(kind);
         return c != null ? c : foreground;
+    }
+
+    /** Optional chip-style background for the kind, or {@code null} when no backdrop applies. */
+    Color background(StyleKind kind) {
+        return tokenBackgrounds.get(kind);
     }
 
     static EditorTheme resolve() {
@@ -71,7 +77,20 @@ final class EditorTheme {
             t.tokenColors.put(StyleKind.FUNCTION, new Color(240, 200, 120));
             t.tokenColors.put(StyleKind.ERROR, new Color(235, 110, 100));
             t.tokenColors.put(StyleKind.ADDRESS, new Color(110, 205, 205));
-            t.tokenColors.put(StyleKind.HEX, new Color(110, 175, 175));
+            t.tokenColors.put(StyleKind.HEX, new Color(95, 130, 140));
+            t.tokenColors.put(StyleKind.SOURCE_CACHE,     new Color(92, 192, 138));
+            t.tokenColors.put(StyleKind.SOURCE_ETHERSCAN, new Color(79, 182, 199));
+            t.tokenColors.put(StyleKind.SOURCE_FOURBYTE,  new Color(224, 163, 94));
+            t.tokenColors.put(StyleKind.SOURCE_BUILTIN,   new Color(126, 156, 216));
+            t.tokenColors.put(StyleKind.STATUS_OK,        new Color(92, 192, 138));
+            t.tokenColors.put(StyleKind.STATUS_SKIPPED,   new Color(224, 163, 94));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_CACHE,     new Color(92, 192, 138, 33));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_ETHERSCAN, new Color(79, 182, 199, 33));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_FOURBYTE,  new Color(224, 163, 94, 36));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_BUILTIN,   new Color(126, 156, 216, 36));
+            t.tokenBackgrounds.put(StyleKind.STATUS_OK,        new Color(92, 192, 138, 33));
+            t.tokenBackgrounds.put(StyleKind.STATUS_SKIPPED,   new Color(224, 163, 94, 36));
+            t.tokenBackgrounds.put(StyleKind.ERROR,            new Color(235, 110, 100, 36));
         } else {
             t.currentLine = new Color(0, 0, 0, 12);
             t.bracket = new Color(80, 130, 200, 90);
@@ -87,7 +106,20 @@ final class EditorTheme {
             t.tokenColors.put(StyleKind.FUNCTION, new Color(150, 90, 0));
             t.tokenColors.put(StyleKind.ERROR, new Color(190, 40, 40));
             t.tokenColors.put(StyleKind.ADDRESS, new Color(20, 130, 130));
-            t.tokenColors.put(StyleKind.HEX, new Color(40, 120, 120));
+            t.tokenColors.put(StyleKind.HEX, new Color(90, 130, 135));
+            t.tokenColors.put(StyleKind.SOURCE_CACHE,     new Color(31, 157, 87));
+            t.tokenColors.put(StyleKind.SOURCE_ETHERSCAN, new Color(29, 133, 151));
+            t.tokenColors.put(StyleKind.SOURCE_FOURBYTE,  new Color(182, 106, 19));
+            t.tokenColors.put(StyleKind.SOURCE_BUILTIN,   new Color(63, 95, 168));
+            t.tokenColors.put(StyleKind.STATUS_OK,        new Color(31, 157, 87));
+            t.tokenColors.put(StyleKind.STATUS_SKIPPED,   new Color(182, 106, 19));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_CACHE,     new Color(31, 157, 87, 25));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_ETHERSCAN, new Color(29, 133, 151, 25));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_FOURBYTE,  new Color(182, 106, 19, 30));
+            t.tokenBackgrounds.put(StyleKind.SOURCE_BUILTIN,   new Color(63, 95, 168, 25));
+            t.tokenBackgrounds.put(StyleKind.STATUS_OK,        new Color(31, 157, 87, 25));
+            t.tokenBackgrounds.put(StyleKind.STATUS_SKIPPED,   new Color(182, 106, 19, 30));
+            t.tokenBackgrounds.put(StyleKind.ERROR,            new Color(190, 40, 40, 25));
         }
         t.tokenColors.put(StyleKind.PLAIN, fg);
         return t;

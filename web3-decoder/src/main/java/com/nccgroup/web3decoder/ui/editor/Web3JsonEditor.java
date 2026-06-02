@@ -11,12 +11,22 @@ import javax.swing.KeyStroke;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.AbstractDocument;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.BoxView;
+import javax.swing.text.ComponentView;
 import javax.swing.text.DefaultHighlighter;
+import javax.swing.text.Element;
 import javax.swing.text.Highlighter;
+import javax.swing.text.IconView;
+import javax.swing.text.LabelView;
+import javax.swing.text.ParagraphView;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
+import javax.swing.text.StyledEditorKit;
+import javax.swing.text.View;
+import javax.swing.text.ViewFactory;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -99,6 +109,9 @@ public final class Web3JsonEditor {
         this.logging = logging;
 
         textPane.setOpaque(false);
+        // Install the wrapping kit before anything attaches to the document — setEditorKit
+        // installs a fresh document, so the DocumentListener below must run after this.
+        textPane.setEditorKit(new WrapEditorKit());
         textPane.setEditable(editable);
         applyThemeToPane();
         scrollPane.getViewport().setBackground(theme.background);
@@ -215,7 +228,12 @@ public final class Web3JsonEditor {
     private SimpleAttributeSet attrFor(StyleSpan span) {
         SimpleAttributeSet a = new SimpleAttributeSet();
         StyleConstants.setForeground(a, theme.color(span.kind));
-        StyleConstants.setBold(a, span.bold || span.kind == StyleKind.FUNCTION);
+        Color bg = theme.background(span.kind);
+        boolean chip = bg != null;
+        if (chip) {
+            StyleConstants.setBackground(a, bg);
+        }
+        StyleConstants.setBold(a, span.bold || span.kind == StyleKind.FUNCTION || chip);
         return a;
     }
 
@@ -283,6 +301,46 @@ public final class Web3JsonEditor {
         textPane.setCaretColor(theme.caret);
         textPane.setSelectionColor(theme.selection);
         textPane.setFont(theme.font);
+    }
+
+    /**
+     * StyledEditorKit whose LabelView reports zero minimum X-span, so the ParagraphView
+     * is willing to break long unbreakable runs (e.g. hex calldata) mid-token instead of
+     * extending the line. Only the layout changes — document content is identical.
+     */
+    private static final class WrapEditorKit extends StyledEditorKit {
+        private final ViewFactory factory = new WrapColumnFactory();
+        @Override public ViewFactory getViewFactory() { return factory; }
+    }
+
+    private static final class WrapColumnFactory implements ViewFactory {
+        @Override public View create(Element elem) {
+            String kind = elem.getName();
+            if (kind != null) {
+                switch (kind) {
+                    case AbstractDocument.ContentElementName:
+                        return new WrapLabelView(elem);
+                    case AbstractDocument.ParagraphElementName:
+                        return new ParagraphView(elem);
+                    case AbstractDocument.SectionElementName:
+                        return new BoxView(elem, View.Y_AXIS);
+                    case StyleConstants.ComponentElementName:
+                        return new ComponentView(elem);
+                    case StyleConstants.IconElementName:
+                        return new IconView(elem);
+                    default:
+                        break;
+                }
+            }
+            return new LabelView(elem);
+        }
+    }
+
+    private static final class WrapLabelView extends LabelView {
+        WrapLabelView(Element elem) { super(elem); }
+        @Override public float getMinimumSpan(int axis) {
+            return axis == View.X_AXIS ? 0f : super.getMinimumSpan(axis);
+        }
     }
 
     /** Draws a flat underline under a [p0, p1) range, for the live JSON-error marker. */
