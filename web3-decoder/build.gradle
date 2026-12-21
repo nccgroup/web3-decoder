@@ -24,7 +24,10 @@ repositories {
 }
 
 dependencies {
-    implementation 'net.portswigger.burp.extensions:montoya-api:+'
+    // Burp provides the Montoya API at runtime, so it is compiled against but not bundled
+    // into the extension JAR. Tests mock Montoya interfaces, so they need it on their classpath.
+    compileOnly 'net.portswigger.burp.extensions:montoya-api:+'
+    testImplementation 'net.portswigger.burp.extensions:montoya-api:+'
     implementation 'org.json:json:20240303'
     implementation 'org.web3j:core:5.0.2'
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.3'
