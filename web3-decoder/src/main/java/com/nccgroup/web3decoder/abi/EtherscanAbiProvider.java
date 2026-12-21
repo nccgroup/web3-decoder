@@ -5,6 +5,7 @@ import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.logging.Logging;
 import burp.api.montoya.http.HttpService;
+import burp.api.montoya.http.RequestOptions;
 import burp.api.montoya.MontoyaApi;
 
 import org.json.JSONArray;
@@ -134,7 +135,7 @@ public class EtherscanAbiProvider implements IAbiProvider {
 
             HttpRequest request = HttpRequest.httpRequest(
                     service, "GET " + pathAndQuery + " HTTP/1.1\r\nHost: " + service.host() + "\r\n\r\n");
-            HttpResponse response = api.http().sendRequest(request).response();
+            HttpResponse response = api.http().sendRequest(request, verifiedTls()).response();
             last = EtherscanResponseClassifier.classify(response.statusCode(), response.bodyToString());
 
             if (last.status() != AbiLookupStatus.RATE_LIMITED) {
@@ -183,7 +184,7 @@ public class EtherscanAbiProvider implements IAbiProvider {
                 "GET " + pathAndQuery + " HTTP/1.1\r\nHost: " + service.host() + "\r\n\r\n"
         );
 
-        HttpRequestResponse requestResponse = api.http().sendRequest(request);
+        HttpRequestResponse requestResponse = api.http().sendRequest(request, verifiedTls());
         HttpResponse response = requestResponse.response();
 
         if (response.statusCode() != 200) {
@@ -192,6 +193,15 @@ public class EtherscanAbiProvider implements IAbiProvider {
         }
 
         return new JSONObject(new JSONTokener(response.bodyToString()));
+    }
+
+    /**
+     * Explorer APIs are third-party services: verify their certificates (Burp skips
+     * upstream TLS verification by default). Built per call because the Montoya
+     * factory is only available inside a running Burp.
+     */
+    private static RequestOptions verifiedTls() {
+        return RequestOptions.requestOptions().withUpstreamTLSVerification();
     }
 
     private boolean isV2SupportedChain(int chainId) {

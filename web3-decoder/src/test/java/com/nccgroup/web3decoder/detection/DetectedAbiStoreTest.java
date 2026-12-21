@@ -56,6 +56,18 @@ class DetectedAbiStoreTest {
     }
 
     @Test
+    void firstSeenUrlKeepsTheFirstSourceAndIsNullWhenAbsent() {
+        DetectedAbiStore store = newStore(1024);
+        DetectedAbi abi = new DetectedAbi("fp1", "[{...}]", List.of("0x70a08231"));
+        store.saveIfNew(abi, "https://a.example/bundle.js");
+        store.saveIfNew(abi, "https://b.example/other.js");
+        assertEquals("https://a.example/bundle.js", store.firstSeenUrl("fp1"));
+        assertEquals(null, store.firstSeenUrl("unknown"));
+        store.remove("fp1");
+        assertEquals(null, store.firstSeenUrl("fp1"));
+    }
+
+    @Test
     void duplicateFingerprintNotAddedTwice() {
         DetectedAbiStore store = newStore(1024);
         DetectedAbi abi = new DetectedAbi("fp1", "[]", List.of("0x70a08231"));

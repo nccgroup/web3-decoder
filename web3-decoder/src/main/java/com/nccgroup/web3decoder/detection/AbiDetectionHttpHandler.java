@@ -8,33 +8,32 @@ import burp.api.montoya.http.handler.HttpRequestToBeSent;
 import burp.api.montoya.http.handler.HttpResponseReceived;
 import burp.api.montoya.http.handler.RequestToBeSentAction;
 import burp.api.montoya.http.handler.ResponseReceivedAction;
-import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.logging.Logging;
-import burp.api.montoya.scanner.audit.issues.AuditIssue;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Runs ABI detection on every HTTP response that passes through Burp, independent
- * of {@link AbiDetectionScanCheck}. Burp Pro's Live Audit deduplicates identical
- * requests and will skip the passive scan check on a JS asset it has already seen,
- * which means after the user manually deletes a detected ABI from the panel,
- * reloading the dApp would never re-populate the {@link DetectedAbiStore}. This
- * handler closes that gap by re-running detection on every response.
+ * Runs ABI detection on every text-bearing HTTP response that passes through Burp,
+ * independent of {@link AbiDetectionScanCheck}. Burp Pro's Live Audit deduplicates
+ * identical requests and will skip the passive scan check on a JS asset it has
+ * already seen, which means after the user manually deletes a detected ABI from the
+ * panel, reloading the dApp would never re-populate the {@link DetectedAbiStore}.
+ * This handler closes that gap by re-running detection on every response.
  *
- * <p>The scan check stays registered for its other job: raising the audit issue
- * that surfaces newly-discovered ABIs in Burp's Issues view.
+ * <p>Issue reporting belongs to {@link AbiDetectionScanCheck} alone, so each response
+ * produces at most one site-map issue. This handler only stores ABIs and annotates
+ * the history row.
+ *
+ * <p>{@link ResponseScanFilter} runs first, so binary assets and oversized bodies
+ * are rejected before the body is copied into a String.
  */
 public final class AbiDetectionHttpHandler implements HttpHandler {
 
-    private final MontoyaApi api;
     private final DetectedAbiStore store;
     private final Logging logging;
 
     public AbiDetectionHttpHandler(MontoyaApi api, DetectedAbiStore store) {
-        this.api = api;
         this.store = store;
         this.logging = api.logging();
     }
@@ -49,7 +48,8 @@ public final class AbiDetectionHttpHandler implements HttpHandler {
         try {
             if (store == null
                     || responseReceived == null
-                    || responseReceived.toolSource().isFromTool(ToolType.EXTENSIONS)) {
+                    || responseReceived.toolSource().isFromTool(ToolType.EXTENSIONS)
+                    || !ResponseScanFilter.shouldScan(responseReceived)) {
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
             String body = responseReceived.bodyToString();
@@ -73,26 +73,13 @@ public final class AbiDetectionHttpHandler implements HttpHandler {
 
             HttpRequest initiating = responseReceived.initiatingRequest();
             String url = initiating != null ? initiating.url() : "";
-            List<DetectedAbi> newlyAdded = new ArrayList<>();
+            int newlyAdded = 0;
             for (DetectedAbi abi : found) {
-                if (store.saveIfNew(abi, url)) newlyAdded.add(abi);
+                if (store.saveIfNew(abi, url)) newlyAdded++;
             }
-            if (!newlyAdded.isEmpty()) {
-                logging.logToOutput("Web3 Decoder: detected " + newlyAdded.size()
+            if (newlyAdded > 0) {
+                logging.logToOutput("Web3 Decoder: detected " + newlyAdded
                         + " new ABI(s) via HTTP handler from " + url);
-
-                // Raise the same informational issue the passive scan check would have raised.
-                // Burp's Live Audit may have deduplicated the request and skipped the scan
-                // check entirely, so the handler has to put the issue on the site map itself.
-                if (initiating != null) {
-                    try {
-                        HttpRequestResponse rr = HttpRequestResponse.httpRequestResponse(initiating, responseReceived);
-                        AuditIssue issue = AbiDetectionScanCheck.buildAuditIssue(newlyAdded, url, rr);
-                        api.siteMap().add(issue);
-                    } catch (Exception e) {
-                        logging.logToError("AbiDetectionHttpHandler: failed to raise audit issue: " + e.getMessage());
-                    }
-                }
             }
 
             return ResponseReceivedAction.continueWith(responseReceived, annotations);

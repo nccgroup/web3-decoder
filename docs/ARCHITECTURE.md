@@ -116,10 +116,13 @@ Implements `BurpExtension`. On `initialize(MontoyaApi)` it:
 2. Builds the shared `DetectedAbiStore` (project-scoped pool of passively-discovered ABIs).
 3. Registers a single `Web3EditorTabProvider` as **both** an HTTP request editor
    provider and an HTTP response editor provider, threading the detected store down.
-4. Registers the `Web3HistoryAnnotator` `HttpHandler` for history-row annotation.
-5. Registers the `AbiDetectionScanCheck` as a passive scan check
+4. Registers the `Web3HistoryAnnotator` proxy response handler for history-row annotation.
+5. Registers the `AbiDetectionHttpHandler` `HttpHandler`, which keeps the detected pool
+   filled and annotates rows that carry ABIs.
+6. Registers the `AbiDetectionScanCheck` as a passive scan check
    (`ScanCheckType.PER_REQUEST`).
-6. Registers the `Web3` suite tab backed by `MainChainsPanel`.
+7. Registers the `Web3` suite tab backed by `MainChainsPanel`.
+8. Registers an unloading handler that shuts the annotator's executors down.
 
 ### Presentation layer
 
@@ -183,11 +186,18 @@ exists in the request, never the response.
 
 ### Detection layer
 
+- **`ResponseScanFilter`** runs first on both detection paths and rejects responses
+  that cannot hold an ABI before the body is read: non-text content types (images,
+  fonts, media, archives) and bodies over 10 MB.
 - **`AbiDetectionScanCheck`** implements Burp's `PassiveScanCheck`. For every audited
   response it runs `AbiDetectionPipeline.detect(body)`, calls
   `DetectedAbiStore.saveIfNew(...)` on each result, and raises one informational audit
-  issue per response that introduces a new ABI. The issue detail lists every
+  issue on the URL that introduced each ABI (new to the store, or first seen at this
+  URL). It is the only issue-reporting path. The issue detail lists every
   function/event/error with its canonical signature and 4-byte selector.
+- **`AbiDetectionHttpHandler`** runs the same pipeline on every response, so the pool
+  refills even when Live Audit skips a request it has already seen. It stores ABIs and
+  annotates the history row, and raises no issues.
 - **`AbiDetectionPipeline`** is a stateless facade composing four single-purpose units:
   - `AbiTokenScanner` — needle search for `stateMutability:"` / `internalType:"` (both
     unquoted and quoted forms) returns candidate byte offsets.
@@ -331,6 +341,7 @@ sequenceDiagram
     participant ISS as Audit Issue
 
     BURP->>SC: doCheck(httpRequestResponse)
+    Note over SC: ResponseScanFilter: text types only, ≤ 10 MB
     SC->>PIPE: detect(body)
     Note over PIPE: tokens → boundaries → normalize → validate<br/>(string-aware, !0/!1 preprocessing,<br/>SHA-256 fingerprint)
     PIPE-->>SC: List<DetectedAbi>
@@ -340,9 +351,10 @@ sequenceDiagram
             STORE-->>SC: true
         else already known
             STORE-->>SC: false
+            SC->>STORE: firstSeenUrl(fingerprint)
         end
     end
-    alt any newly added
+    alt any newly added, or first seen at this URL
         SC->>ISS: raise INFORMATION issue<br/>(detail lists every method + selector)
     end
 ```

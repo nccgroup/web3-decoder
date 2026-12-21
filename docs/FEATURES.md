@@ -62,15 +62,22 @@ disabled stub tab.
 
 ### Proxy history annotations
 
-A Burp `HttpHandler` (`Web3HistoryAnnotator`) tags every Proxy history row whose request
-carries an `eth_call` / `eth_sendRawTransaction` with the decoded function signature, so
-the row note reads e.g. `transfer(address,uint256) → 0xa0b…6c2` without opening the
-editor. The handler returns immediately; the decode (which may hit the network for chain
-id, ABI, 4byte, or proxy slots) runs on a background executor and mutates the live
-history row's `Annotations` once ready — the same path Burp uses for hand-edited notes,
-so the annotation persists. Results are LRU-cached so identical requests don't re-decode.
+A Burp proxy response handler (`Web3HistoryAnnotator`) tags every Proxy history row whose
+request carries an `eth_call` / `eth_sendRawTransaction` with the decoded function
+signature, so the row note reads e.g. `transfer(address,uint256) → 0xa0b…6c2` without
+opening the editor. The handler only records the proxy message ID and returns; the decode
+(which may hit the network for chain id, ABI, 4byte, or proxy slots) runs on a background
+executor. Finished decodes are queued by message ID, and a single resolver writes all of
+them onto their live history rows in one batched pass over the history, matching rows by
+`id()` and checking the row's URL and body before writing. A row that has not appeared yet
+is retried on a timer, never by sleeping in a worker. Writing to the live row's
+`Annotations` is the same path Burp uses for hand-edited notes, so the annotation
+persists. Results are cached so identical requests don't re-decode. Worker threads are
+non-daemon and are shut down by the extension's unloading handler, which lets in-flight
+work finish.
 
-*Implemented in:* `annotation/Web3HistoryAnnotator`, `annotation/AnnotationNoteBuilder`.
+*Implemented in:* `annotation/Web3HistoryAnnotator`, `annotation/PendingHistoryAnnotations`,
+`annotation/AnnotationNoteBuilder`.
 
 ## 2. JSON-RPC request decoding
 
@@ -176,7 +183,17 @@ The source that produced an ABI is tracked and surfaced as `decodeSource`.
 
 A Burp **PassiveScanCheck** (`AbiDetectionScanCheck`, registered as
 `ScanCheckType.PER_REQUEST`) inspects every audited HTTP response body and extracts
-embedded Solidity ABIs. The pipeline has four stages, each unit-tested in isolation:
+embedded Solidity ABIs. An `HttpHandler` (`AbiDetectionHttpHandler`) runs the same
+pipeline on every response so the pool refills even when Live Audit skips a request it has
+already seen; it stores ABIs and annotates the history row, but never raises issues.
+
+Before any of that, `ResponseScanFilter` drops responses that cannot hold an ABI, without
+copying the body: only text-bearing types are scanned (any `text/*` except CSS, and
+`application/*` JSON or JavaScript types; Burp's inferred MIME type when there is no
+`Content-Type`), and bodies over 10 MB are skipped. Images, fonts, media and archives never
+reach the pipeline.
+
+The pipeline has four stages, each unit-tested in isolation:
 
 1. **Token scan** — fixed-needle search for `stateMutability:"` / `internalType:"` (plus
    the strict-JSON `"stateMutability":"` / `"internalType":"` shapes) returns candidate
@@ -201,7 +218,9 @@ capacity cap with FIFO eviction, and exposes `snapshot()` / `remove(fingerprint)
 UI to read and edit.
 
 When a response introduces at least one previously-unknown ABI, an informational
-**audit issue** is raised — `"Solidity contract ABI detected"` — whose detail lists every
+**audit issue** is raised by the scan check, which is the only issue-reporting path. The
+issue goes on the URL the ABI was first seen at; the same ABI served from another URL does
+not raise a second one. The issue, `"Solidity contract ABI detected"`, lists every
 function with its canonical signature and 4-byte selector, plus the events and errors:
 
 ```

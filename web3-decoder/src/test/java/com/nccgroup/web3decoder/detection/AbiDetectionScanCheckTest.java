@@ -1,5 +1,6 @@
 package com.nccgroup.web3decoder.detection;
 
+import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -21,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AbiDetectionScanCheckTest {
@@ -109,10 +112,49 @@ class AbiDetectionScanCheckTest {
         assertEquals(0, result.auditIssues().size());
     }
 
+    @Test
+    void abiAlreadyStoredByHttpHandlerFromSameUrlStillRaisesIssue() {
+        // The HTTP handler runs first and stores the ABI, so saveIfNew is false by the
+        // time Live Audit calls the scan check. The issue must still be raised here,
+        // because the scan check is now the only issue-reporting path.
+        String body = "[{type:\"function\",name:\"foo\",inputs:[],outputs:[],stateMutability:\"view\"}]";
+        when(store.saveIfNew(any(), anyString())).thenReturn(false);
+        when(store.firstSeenUrl(anyString())).thenReturn("https://example.com/bundle.js");
+        AuditResult result = check.doCheck(mockRequestResponse(body));
+        assertEquals(1, result.auditIssues().size());
+    }
+
+    @Test
+    void abiFirstSeenAtAnotherUrlProducesNoIssue() {
+        String body = "[{type:\"function\",name:\"foo\",inputs:[],outputs:[],stateMutability:\"view\"}]";
+        when(store.saveIfNew(any(), anyString())).thenReturn(false);
+        when(store.firstSeenUrl(anyString())).thenReturn("https://cdn.example.com/other.js");
+        AuditResult result = check.doCheck(mockRequestResponse(body));
+        assertEquals(0, result.auditIssues().size());
+    }
+
+    @Test
+    void binaryContentTypeIsSkippedWithoutReadingTheBody() {
+        String body = "[{type:\"function\",name:\"foo\",inputs:[],outputs:[],stateMutability:\"view\"}]";
+        HttpRequestResponse rr = mockRequestResponse(body, "image/png");
+        AuditResult result = check.doCheck(rr);
+        assertEquals(0, result.auditIssues().size());
+        verify(rr.response(), never()).bodyToString();
+        verify(store, never()).saveIfNew(any(), anyString());
+    }
+
     private HttpRequestResponse mockRequestResponse(String body) {
+        return mockRequestResponse(body, "application/javascript");
+    }
+
+    private HttpRequestResponse mockRequestResponse(String body, String contentType) {
         HttpResponse response = mock(HttpResponse.class);
         HttpRequest request = mock(HttpRequest.class);
         HttpRequestResponse rr = mock(HttpRequestResponse.class);
+        ByteArray bytes = mock(ByteArray.class);
+        when(bytes.length()).thenReturn(body.length());
+        when(response.body()).thenReturn(bytes);
+        when(response.headerValue("Content-Type")).thenReturn(contentType);
         when(response.bodyToString()).thenReturn(body);
         when(rr.response()).thenReturn(response);
         when(rr.request()).thenReturn(request);

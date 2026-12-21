@@ -32,7 +32,9 @@ public class Web3DecoderExtension implements BurpExtension
         api.userInterface().registerHttpRequestEditorProvider(web3EditorTabProvider);
         api.userInterface().registerHttpResponseEditorProvider(web3EditorTabProvider);
         this.historyAnnotator = new Web3HistoryAnnotator(api, config, detectedAbiStore);
-        api.http().registerHttpHandler(historyAnnotator);
+        // Proxy response handler (not an HttpHandler): its messageId is the proxy's own
+        // counter, which is what ProxyHttpRequestResponse.id() reports.
+        api.proxy().registerResponseHandler(historyAnnotator);
         // Detect ABIs on every response — covers cases where Burp's Live Audit
         // deduplicates identical requests and would otherwise skip the scan check
         // (e.g. after manually deleting an entry from the Detected ABIs panel).

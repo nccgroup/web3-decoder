@@ -194,7 +194,7 @@ public final class Web3JsonEditor {
         restyleTimer.restart();
         gutter.revalidate();
         gutter.repaint();
-        searchBar.refresh();
+        searchBar.refreshLater();
     }
 
     private void restyle() {

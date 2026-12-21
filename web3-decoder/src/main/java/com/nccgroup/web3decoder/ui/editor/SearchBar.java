@@ -11,6 +11,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
 import javax.swing.KeyStroke;
+import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.BadLocationException;
@@ -34,8 +35,6 @@ import java.awt.event.KeyEvent;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 /**
  * Find bar styled to match Burp's native editor search: a settings (gear) popup with
@@ -43,8 +42,15 @@ import java.util.regex.PatternSyntaxException;
  * placeholder field with a magnifier, and an "N highlights" label. Matches are painted
  * on the pane's Highlighter. Uses FlatLaf client properties (Burp's Look-and-Feel);
  * these degrade harmlessly under any other L&F.
+ *
+ * <p>Typing in the query field (and editing the document) is debounced: the search,
+ * which copies the editor text and scans all of it, runs once the user pauses for
+ * {@link #SEARCH_DEBOUNCE_MS}, not on every keystroke.
  */
 final class SearchBar extends JPanel {
+
+    /** Same pause as {@code Web3JsonEditor}'s restyle debounce. */
+    static final int SEARCH_DEBOUNCE_MS = 200;
 
     private final JTextPane textPane;
     private final JsonSearchEngine engine = new JsonSearchEngine();
@@ -65,10 +71,14 @@ final class SearchBar extends JPanel {
     private final List<Object> tags = new ArrayList<>();
     private int current = -1;
 
+    private final Timer searchTimer = new Timer(SEARCH_DEBOUNCE_MS, e -> runPendingSearch());
+    private boolean pendingScroll;
+
     SearchBar(JTextPane textPane, EditorTheme theme) {
         super(new BorderLayout(6, 0));
         this.textPane = textPane;
         this.theme = theme;
+        searchTimer.setRepeats(false);
         // Always visible, like Burp's native editor search; Ctrl/Cmd-F just focuses it.
         build();
     }
@@ -104,15 +114,15 @@ final class SearchBar extends JPanel {
 
         settingsButton.addActionListener(e ->
                 settingsMenu.show(settingsButton, 0, -settingsMenu.getPreferredSize().height));
-        caseItem.addActionListener(e -> recompute(true));
-        regexItem.addActionListener(e -> recompute(true));
+        caseItem.addActionListener(e -> recomputeNow(true));
+        regexItem.addActionListener(e -> recomputeNow(true));
         prevButton.addActionListener(e -> navigate(-1));
         nextButton.addActionListener(e -> navigate(1));
 
         queryField.getDocument().addDocumentListener(new DocumentListener() {
-            public void insertUpdate(DocumentEvent e) { recompute(true); }
-            public void removeUpdate(DocumentEvent e) { recompute(true); }
-            public void changedUpdate(DocumentEvent e) { recompute(true); }
+            public void insertUpdate(DocumentEvent e) { scheduleSearch(true); }
+            public void removeUpdate(DocumentEvent e) { scheduleSearch(true); }
+            public void changedUpdate(DocumentEvent e) { scheduleSearch(true); }
         });
 
         queryField.addKeyListener(new KeyAdapter() {
@@ -158,18 +168,55 @@ final class SearchBar extends JPanel {
     void open() {
         queryField.requestFocusInWindow();
         queryField.selectAll();
-        recompute(true);
+        recomputeNow(true);
     }
 
     /** Esc: clear the query (drops highlights) and hand focus back to the editor. */
     private void clearAndReturnFocus() {
-        queryField.setText(""); // triggers recompute() via the document listener
+        queryField.setText("");
+        recomputeNow(false); // drop highlights now rather than after the debounce
         textPane.requestFocusInWindow();
     }
 
-    /** Re-run the current query (e.g. after the document text changed). */
+    /** Re-run the current query now (e.g. after the whole document was replaced). */
     void refresh() {
-        recompute(autoScrollItem.isSelected());
+        recomputeNow(autoScrollItem.isSelected());
+    }
+
+    /** Re-run the current query once edits pause (e.g. while the user types in the editor). */
+    void refreshLater() {
+        scheduleSearch(autoScrollItem.isSelected());
+    }
+
+    /** Whether a debounced search is waiting to run. Visible for tests. */
+    boolean isSearchPending() {
+        return searchTimer.isRunning();
+    }
+
+    private void scheduleSearch(boolean scroll) {
+        pendingScroll |= scroll;
+        searchTimer.restart();
+    }
+
+    private void runPendingSearch() {
+        boolean scroll = pendingScroll;
+        pendingScroll = false;
+        recompute(scroll);
+    }
+
+    /** Cancel any pending debounced search and run it immediately. */
+    private void recomputeNow(boolean scroll) {
+        searchTimer.stop();
+        pendingScroll |= scroll;
+        runPendingSearch();
+    }
+
+    /** Navigation must act on the current query, so apply a pending search first. */
+    private void flushPendingSearch() {
+        if (searchTimer.isRunning()) {
+            searchTimer.stop();
+            runPendingSearch();
+        }
     }
 
     void setTheme(EditorTheme theme) {
@@ -181,16 +228,14 @@ final class SearchBar extends JPanel {
     private void recompute(boolean scroll) {
         clearTags();
         String q = queryField.getText();
-        matches = engine.find(textPane.getText(), q, caseItem.isSelected(), regexItem.isSelected());
+        boolean regex = regexItem.isSelected();
+        boolean caseSensitive = caseItem.isSelected();
+        // An empty query matches nothing: skip copying the editor text.
+        matches = q.isEmpty()
+                ? new ArrayList<>()
+                : engine.find(textPane.getText(), q, caseSensitive, regex);
 
-        boolean validRegex = true;
-        if (regexItem.isSelected() && !q.isEmpty()) {
-            try {
-                Pattern.compile(q);
-            } catch (PatternSyntaxException ex) {
-                validRegex = false;
-            }
-        }
+        boolean validRegex = !regex || engine.isValidRegex(q, caseSensitive);
         // FlatLaf red outline for an invalid regex; cleared otherwise.
         queryField.putClientProperty("JComponent.outline", validRegex ? null : "error");
 
@@ -201,6 +246,7 @@ final class SearchBar extends JPanel {
     }
 
     private void navigate(int delta) {
+        flushPendingSearch();
         if (matches.isEmpty()) return;
         current = (current + delta + matches.size()) % matches.size();
         repaintHighlights();

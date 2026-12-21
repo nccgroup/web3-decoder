@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JsonSearchEngineTest {
@@ -63,5 +66,27 @@ class JsonSearchEngineTest {
     @Test
     void noMatchYieldsEmpty() {
         assertTrue(engine.find("hello", "zzz", false, false).isEmpty());
+    }
+
+    @Test
+    void sameRegexQueryReusesTheCompiledPattern() {
+        java.util.regex.Pattern first = engine.compile("0x[0-9a-f]+", false);
+        engine.find("to=0xabc", "0x[0-9a-f]+", false, true);
+        assertTrue(engine.isValidRegex("0x[0-9a-f]+", false));
+        assertSame(first, engine.compile("0x[0-9a-f]+", false));
+    }
+
+    @Test
+    void changingQueryOrCaseFlagRecompiles() {
+        java.util.regex.Pattern insensitive = engine.compile("abc", false);
+        assertNotSame(insensitive, engine.compile("abc", true));
+        assertNotSame(insensitive, engine.compile("abd", false));
+    }
+
+    @Test
+    void invalidRegexIsReportedAndCached() {
+        assertFalse(engine.isValidRegex("[unclosed", false));
+        assertFalse(engine.isValidRegex("[unclosed", false));
+        assertTrue(engine.isValidRegex("", false));
     }
 }
