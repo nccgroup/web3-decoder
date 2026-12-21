@@ -2,6 +2,7 @@ package com.nccgroup.web3decoder.abi;
 
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.HttpService;
+import burp.api.montoya.http.RequestOptions;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -205,7 +206,10 @@ public class FourByteSignatureProvider {
                 "GET " + pathAndQuery + " HTTP/1.1\r\nHost: " + service.host() + "\r\nAccept: application/json\r\n\r\n"
         );
 
-        HttpRequestResponse requestResponse = api.http().sendRequest(request);
+        // Third-party lookup service: verify its certificate (Burp skips upstream TLS
+        // verification by default).
+        HttpRequestResponse requestResponse = api.http().sendRequest(request,
+                RequestOptions.requestOptions().withUpstreamTLSVerification());
         HttpResponse response = requestResponse.response();
 
         if (response.statusCode() != 200) {

@@ -1,18 +1,15 @@
 package com.nccgroup.web3decoder.annotation;
 
 import burp.api.montoya.MontoyaApi;
-import burp.api.montoya.core.HighlightColor;
-import burp.api.montoya.core.ToolType;
-import burp.api.montoya.http.handler.HttpHandler;
-import burp.api.montoya.http.handler.HttpRequestToBeSent;
-import burp.api.montoya.http.handler.HttpResponseReceived;
-import burp.api.montoya.http.handler.RequestToBeSentAction;
-import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.logging.Logging;
 import burp.api.montoya.proxy.ProxyHttpRequestResponse;
+import burp.api.montoya.proxy.http.InterceptedResponse;
+import burp.api.montoya.proxy.http.ProxyResponseHandler;
+import burp.api.montoya.proxy.http.ProxyResponseReceivedAction;
+import burp.api.montoya.proxy.http.ProxyResponseToBeSentAction;
 
 import com.nccgroup.web3decoder.Web3RequestContextDecoder;
 import com.nccgroup.web3decoder.detection.DetectedAbiStore;
@@ -24,88 +21,126 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Annotates Proxy history rows with the decoded Web3 function name. The handler
- * method itself does no slow work; the decode (which may hit the network for
- * chain id, Etherscan ABI, 4byte signature, or proxy implementation slots) runs
- * on a background executor. Once the decode is done, the annotator finds the
- * matching {@link ProxyHttpRequestResponse} in {@code proxy().history()} and
- * mutates its live {@code Annotations} — the same path the GUI uses when a user
- * edits a row's note by hand, so the change persists.
+ * Annotates Proxy history rows with the decoded Web3 function name.
+ *
+ * <p>The proxy handler does no slow work: it records the proxy message ID and
+ * hands the decode (which may hit the network for chain id, Etherscan ABI, 4byte
+ * signature, or proxy implementation slots) to a background executor. A finished
+ * decode is queued in {@link PendingHistoryAnnotations} under that message ID. One
+ * resolver thread then writes every queued annotation onto its
+ * {@link ProxyHttpRequestResponse} in a single cheap history pass, retrying on a
+ * timer (never by sleeping in a worker) while a row has not appeared yet.
+ *
+ * <p>The key is the proxy handler's message ID, which is the proxy's own counter and
+ * is expected to equal {@link ProxyHttpRequestResponse#id()}. Before writing, the
+ * row's URL and body are compared with the decoded request, so if the two IDs ever
+ * disagree the annotation is skipped (and logged once) rather than written to the
+ * wrong row. {@code HttpResponseReceived.messageId()} from an {@code HttpHandler}
+ * is not used: it is Burp's global counter, bumped by every tool, and drifts away
+ * from history IDs.
  *
  * <p>Annotations returned via {@code continueWith(..., annotations)} are
- * snapshotted at handler return, which is why this class uses the history-row
- * mutation route instead.
+ * snapshotted at handler return, which is why this class writes to the live
+ * history row instead.
  */
-public class Web3HistoryAnnotator implements HttpHandler {
+public class Web3HistoryAnnotator implements ProxyResponseHandler {
 
     private static final int NOTE_CACHE_LIMIT = 5000;
     private static final int WORKER_QUEUE_CAPACITY = 1024;
-    private static final int HISTORY_LOOKUP_ATTEMPTS = 6;
-    private static final long HISTORY_LOOKUP_BACKOFF_MS = 50L;
+    private static final int MAX_PENDING_ANNOTATIONS = 2048;
+    private static final int MAX_RESOLVE_ATTEMPTS = 10;
+    private static final long RESOLVE_DELAY_MS = 200L;
+    private static final long IDLE_THREAD_KEEPALIVE_SECONDS = 30L;
     private static final long SHUTDOWN_TIMEOUT_SECONDS = 2L;
 
-    private final MontoyaApi api;
     private final ExtensionConfig config;
     private final Logging logging;
     private final Web3RequestContextDecoder decoder;
     private final Map<String, AnnotationNoteBuilder.Result> noteCache = new ConcurrentHashMap<>();
-    private final ExecutorService executor;
+    private final ThreadPoolExecutor decodeExecutor;
+    private final ScheduledThreadPoolExecutor resolveExecutor;
+    private final PendingHistoryAnnotations pending;
+    private final AtomicBoolean resolveScheduled = new AtomicBoolean();
 
     public Web3HistoryAnnotator(MontoyaApi api, ExtensionConfig config) {
         this(api, config, null);
     }
 
     public Web3HistoryAnnotator(MontoyaApi api, ExtensionConfig config, DetectedAbiStore detectedAbiStore) {
-        this.api = api;
         this.config = config;
         this.logging = api.logging();
         this.decoder = new Web3RequestContextDecoder(api, config, api.logging(), detectedAbiStore);
-        this.executor = newDecodeExecutor();
+        this.pending = new PendingHistoryAnnotations(
+                filter -> api.proxy().history(filter),
+                MAX_PENDING_ANNOTATIONS, MAX_RESOLVE_ATTEMPTS, logging::logToOutput);
+        this.decodeExecutor = newDecodeExecutor();
+        this.resolveExecutor = newResolveExecutor();
     }
 
-    private static ExecutorService newDecodeExecutor() {
+    /**
+     * Worker threads are non-daemon: the extension's unloading handler calls
+     * {@link #shutdown()}, which lets in-flight tasks finish. Idle threads time out,
+     * so nothing lingers between bursts.
+     */
+    private static ThreadFactory namedThreads(String name) {
+        return r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(false);
+            return t;
+        };
+    }
+
+    private static ThreadPoolExecutor newDecodeExecutor() {
         ThreadPoolExecutor exec = new ThreadPoolExecutor(
-                1, 2, 30L, TimeUnit.SECONDS,
+                1, 2, IDLE_THREAD_KEEPALIVE_SECONDS, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(WORKER_QUEUE_CAPACITY),
-                r -> {
-                    Thread t = new Thread(r, "web3-decoder-annotator");
-                    t.setDaemon(true);
-                    return t;
-                },
+                namedThreads("web3-decoder-annotator"),
                 new ThreadPoolExecutor.DiscardOldestPolicy());
         exec.allowCoreThreadTimeOut(true);
         return exec;
     }
 
-    @Override
-    public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent requestToBeSent) {
-        return RequestToBeSentAction.continueWith(requestToBeSent);
+    private static ScheduledThreadPoolExecutor newResolveExecutor() {
+        ScheduledThreadPoolExecutor exec =
+                new ScheduledThreadPoolExecutor(1, namedThreads("web3-decoder-history-resolver"));
+        exec.setKeepAliveTime(IDLE_THREAD_KEEPALIVE_SECONDS, TimeUnit.SECONDS);
+        exec.allowCoreThreadTimeOut(true);
+        exec.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        exec.setRemoveOnCancelPolicy(true);
+        return exec;
     }
 
     @Override
-    public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
-        if (!config.isHistoryAnnotationEnabled()
-                || responseReceived.toolSource().isFromTool(ToolType.EXTENSIONS)
-                || !responseReceived.toolSource().isFromTool(ToolType.PROXY)) {
-            return ResponseReceivedAction.continueWith(responseReceived);
-        }
-        HttpRequest request = responseReceived.initiatingRequest();
-        if (request == null || !Web3RequestSniffer.isCandidate(request.bodyToString())) {
-            return ResponseReceivedAction.continueWith(responseReceived);
-        }
+    public ProxyResponseReceivedAction handleResponseReceived(InterceptedResponse interceptedResponse) {
         try {
-            executor.submit(() -> annotateAsync(request));
+            if (config.isHistoryAnnotationEnabled()) {
+                HttpRequest request = interceptedResponse.initiatingRequest();
+                if (request != null && Web3RequestSniffer.isCandidate(request.bodyToString())) {
+                    int messageId = interceptedResponse.messageId();
+                    decodeExecutor.execute(() -> decode(messageId, request));
+                }
+            }
         } catch (RejectedExecutionException ignored) {
-            // Executor shut down (extension unloading) — drop this annotation request.
+            // Executor shut down (extension unloading): drop this annotation request.
+        } catch (Exception e) {
+            logging.logToError("Web3 history annotation: " + e.getMessage());
         }
-        return ResponseReceivedAction.continueWith(responseReceived);
+        return ProxyResponseReceivedAction.continueWith(interceptedResponse);
     }
 
-    private void annotateAsync(HttpRequest request) {
+    @Override
+    public ProxyResponseToBeSentAction handleResponseToBeSent(InterceptedResponse interceptedResponse) {
+        return ProxyResponseToBeSentAction.continueWith(interceptedResponse);
+    }
+
+    private void decode(int messageId, HttpRequest request) {
         try {
             // Sniff the raw body up-front: if it unambiguously identifies the method as
             // eth_sendRawTransaction, the row deserves the yellow highlight regardless of
@@ -130,66 +165,63 @@ public class Web3HistoryAnnotator implements HttpHandler {
                 }
             }
 
-            ProxyHttpRequestResponse row = findHistoryRow(request);
-            if (row == null) {
-                return;
-            }
-            row.annotations().setNotes(result.notes());
-            if (result.isRawTransaction() || bodyMentionsRawTx) {
-                row.annotations().setHighlightColor(HighlightColor.YELLOW);
+            PendingHistoryAnnotations.Annotation annotation = new PendingHistoryAnnotations.Annotation(
+                    request.url(),
+                    bodyText == null ? "" : bodyText,
+                    result.notes(),
+                    result.isRawTransaction() || bodyMentionsRawTx);
+            if (pending.add(messageId, annotation)) {
+                scheduleResolve();
             }
         } catch (Exception e) {
             logging.logToError("Async annotation failed: " + e.getMessage());
         }
     }
 
-    /**
-     * Finds the {@link ProxyHttpRequestResponse} that corresponds to {@code request}.
-     *
-     * <p>We deliberately do <em>not</em> match by {@link HttpResponseReceived#messageId()}
-     * against {@link ProxyHttpRequestResponse#id()}: those come from different counters.
-     * {@code messageId} is Burp's global HTTP message counter (bumped by every tool —
-     * Proxy, Scanner, Repeater, Live Audit, and our own {@code api.http().sendRequest()}
-     * chain-id / Etherscan / 4byte probes). {@code id()} is the index within proxy
-     * history — it only advances when proxy actually records a row. They drift apart
-     * fast and {@code row.id() == messageId} silently lands on whatever unrelated row
-     * happens to share that number.
-     *
-     * <p>URL + body uniquely identifies the JSON-RPC call we want to annotate. If
-     * several identical requests are in history (polling endpoints), we annotate the
-     * most recent — each earlier one was annotated by its own handler invocation.
-     */
-    private ProxyHttpRequestResponse findHistoryRow(HttpRequest request) {
-        String url = request.url();
-        String body = request.bodyToString();
-        for (int attempt = 0; attempt < HISTORY_LOOKUP_ATTEMPTS; attempt++) {
-            ProxyHttpRequestResponse latest = null;
-            for (ProxyHttpRequestResponse row : api.proxy().history(r -> {
-                HttpRequest fr = r.finalRequest();
-                return fr != null && url.equals(fr.url()) && body.equals(fr.bodyToString());
-            })) {
-                if (latest == null || row.id() > latest.id()) {
-                    latest = row;
-                }
-            }
-            if (latest != null) {
-                return latest;
-            }
-            try {
-                Thread.sleep(HISTORY_LOOKUP_BACKOFF_MS);
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                return null;
-            }
+    /** Arms one resolver pass, unless one is already waiting to run. */
+    private void scheduleResolve() {
+        if (!resolveScheduled.compareAndSet(false, true)) return;
+        try {
+            resolveExecutor.schedule(this::resolvePending, RESOLVE_DELAY_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            resolveScheduled.set(false); // unloading
         }
-        return null;
     }
 
-    public void shutdown() {
-        executor.shutdownNow();
+    private void resolvePending() {
+        // Clear the flag first: anything queued during this pass arms the next one.
+        resolveScheduled.set(false);
         try {
-            executor.awaitTermination(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            pending.resolveOnce();
+        } catch (Exception e) {
+            logging.logToError("Web3 history annotation: " + e.getMessage());
+        } finally {
+            if (!pending.isEmpty()) {
+                scheduleResolve();
+            }
+        }
+    }
+
+    /**
+     * Called from the extension's unloading handler. Decodes that have not started
+     * are dropped; tasks already running get a short grace period
+     * ({@code SHUTDOWN_TIMEOUT_SECONDS}) to finish before they are interrupted.
+     */
+    public void shutdown() {
+        decodeExecutor.shutdown();
+        decodeExecutor.getQueue().clear();
+        resolveExecutor.shutdown(); // cancels a waiting pass; a running pass completes
+        awaitOrForce(decodeExecutor);
+        awaitOrForce(resolveExecutor);
+    }
+
+    private static void awaitOrForce(ExecutorService executor) {
+        try {
+            if (!executor.awaitTermination(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
         } catch (InterruptedException ie) {
+            executor.shutdownNow();
             Thread.currentThread().interrupt();
         }
     }

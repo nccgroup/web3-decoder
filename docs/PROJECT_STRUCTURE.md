@@ -27,7 +27,7 @@ web3_decoder_2/
         │   │   ├── Web3RequestContextDecoder.java   # Headless decode orchestration
         │   │   ├── RequestContextStore.java         # Request→response context bridge
         │   │   ├── abi/                             # ABI resolution (chain-scoped chain)
-        │   │   ├── annotation/                      # HTTP-handler history-row annotator
+        │   │   ├── annotation/                      # Proxy-handler history-row annotator
         │   │   ├── decoder/                         # Decode/encode core
         │   │   ├── detection/                      # Passive ABI detection (scan check, pool)
         │   │   ├── proxies/                         # Proxy detection
@@ -108,7 +108,9 @@ graph LR
 
 | File | Responsibility |
 |------|----------------|
-| `AbiDetectionScanCheck` | Burp `PassiveScanCheck` registered as `PER_REQUEST`. Runs the pipeline on every audited response and raises a Solidity-ABI-detected audit issue per response that introduces a new ABI. |
+| `AbiDetectionScanCheck` | Burp `PassiveScanCheck` registered as `PER_REQUEST`. Runs the pipeline on every audited response and raises a Solidity-ABI-detected audit issue on the URL that introduced each ABI. The extension's only issue-reporting path. |
+| `AbiDetectionHttpHandler` | `HttpHandler` that runs the pipeline on every response so the pool refills even when Live Audit skips a seen request. Stores ABIs and annotates the history row; raises no issues. |
+| `ResponseScanFilter` | Pre-check run before the body is read: text-bearing content types only (or Burp's inferred MIME type), 10 MB body cap. |
 | `AbiDetectionPipeline` | Stateless facade: body → tokens → boundaries → normalize → validate → deduplicated list of `DetectedAbi`. |
 | `AbiTokenScanner` | Fixed-needle search over the body. Returns ascending byte offsets of candidate ABI internals. |
 | `AbiBoundaryExtractor` | String-aware, depth-tracking walk to the outermost enclosing `[{...}]` array of each hit. Computes the body's `inString` bitmap once and reuses it across all hits. |
@@ -139,7 +141,8 @@ graph LR
 
 | File | Responsibility |
 |------|----------------|
-| `Web3HistoryAnnotator` | `HttpHandler` that annotates Burp's Proxy/HTTP history rows with the decoded Web3 function name (synchronously, before the handler returns). Also threads the shared `DetectedAbiStore` into the context decoder. |
+| `Web3HistoryAnnotator` | `ProxyResponseHandler` that annotates Proxy history rows with the decoded Web3 function name. Records the proxy message ID, decodes on a background executor, and hands the result to `PendingHistoryAnnotations`. Also threads the shared `DetectedAbiStore` into the context decoder. |
+| `PendingHistoryAnnotations` | Decoded notes waiting for their history row, keyed by proxy message ID. Resolves all of them in one history pass with a cheap ID filter, verifies URL + body on the matched row, and retries missing rows for a bounded number of passes. |
 | `AnnotationNoteBuilder` | Builds the actual annotation string from a decoded request (multicall-aware). |
 
 ### `com.nccgroup.web3decoder.ui`

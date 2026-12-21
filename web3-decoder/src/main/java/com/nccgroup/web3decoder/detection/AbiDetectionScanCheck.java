@@ -20,7 +20,9 @@ import java.util.function.Function;
 /**
  * Passive scan check that detects Solidity ABIs embedded in HTTP response bodies,
  * stores them, and raises one informational audit issue per response that introduces
- * a new ABI. Identical ABIs seen in later responses do not re-raise.
+ * a new ABI. Identical ABIs seen in later responses from other URLs do not re-raise.
+ * This is the extension's only issue-reporting path; {@link AbiDetectionHttpHandler}
+ * stores and annotates but never adds issues.
  *
  * <p>The constructor accepts a pluggable {@code AuditIssue} factory so tests can
  * avoid the real {@link AuditIssue#auditIssue} static method (which is backed by
@@ -89,7 +91,8 @@ public final class AbiDetectionScanCheck implements PassiveScanCheck {
 
     @Override
     public AuditResult doCheck(HttpRequestResponse baseRequestResponse) {
-        if (baseRequestResponse == null || baseRequestResponse.response() == null) {
+        if (baseRequestResponse == null || baseRequestResponse.response() == null
+                || !ResponseScanFilter.shouldScan(baseRequestResponse.response())) {
             return resultFactory.apply(List.of());
         }
         String body = baseRequestResponse.response().bodyToString();
@@ -102,20 +105,30 @@ public final class AbiDetectionScanCheck implements PassiveScanCheck {
 
         String sourceUrl = baseRequestResponse.request() != null
                 ? baseRequestResponse.request().url() : "";
-        List<DetectedAbi> newlyAdded = new ArrayList<>();
+        // Report every ABI this URL introduced. AbiDetectionHttpHandler usually stores
+        // the ABI before Live Audit gets here, so "new to the store" alone would miss
+        // it; the first-seen URL recorded by the store says which response introduced
+        // it. Re-scans of the same URL are folded by consolidateIssues (KEEP_EXISTING);
+        // the same ABI served from another URL is not re-reported.
+        List<DetectedAbi> reportable = new ArrayList<>();
+        int newlyAdded = 0;
         for (DetectedAbi abi : found) {
-            if (store.saveIfNew(abi, sourceUrl)) newlyAdded.add(abi);
+            if (store.saveIfNew(abi, sourceUrl)) {
+                newlyAdded++;
+                reportable.add(abi);
+            } else if (sourceUrl.equals(store.firstSeenUrl(abi.fingerprint()))) {
+                reportable.add(abi);
+            }
         }
-        if (newlyAdded.isEmpty()) return resultFactory.apply(List.of());
-
-        if (logging != null) {
-            logging.logToOutput("Web3 Decoder: detected " + newlyAdded.size()
+        if (newlyAdded > 0 && logging != null) {
+            logging.logToOutput("Web3 Decoder: detected " + newlyAdded
                     + " new ABI(s) in " + sourceUrl);
         }
+        if (reportable.isEmpty()) return resultFactory.apply(List.of());
 
         IssueContext ctx = new IssueContext(
                 ISSUE_NAME,
-                buildDetail(newlyAdded),
+                buildDetail(reportable),
                 "",
                 sourceUrl,
                 AuditIssueSeverity.INFORMATION,
@@ -124,7 +137,7 @@ public final class AbiDetectionScanCheck implements PassiveScanCheck {
                 "",
                 AuditIssueSeverity.INFORMATION,
                 baseRequestResponse);
-        AuditIssue issue = issueFactory.apply(newlyAdded, ctx);
+        AuditIssue issue = issueFactory.apply(reportable, ctx);
         return resultFactory.apply(List.of(issue));
     }
 
@@ -229,28 +242,6 @@ public final class AbiDetectionScanCheck implements PassiveScanCheck {
         return s.replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;");
-    }
-
-    /**
-     * Builds the canonical "Solidity contract ABI detected" audit issue for a set of
-     * newly-stored ABIs. Exposed so detection paths outside the scanner (e.g. the
-     * {@link AbiDetectionHttpHandler}) can raise the same issue via
-     * {@code api.siteMap().add(issue)}.
-     */
-    public static AuditIssue buildAuditIssue(List<DetectedAbi> newlyAdded, String sourceUrl,
-                                             HttpRequestResponse baseRequestResponse) {
-        IssueContext ctx = new IssueContext(
-                ISSUE_NAME,
-                buildDetail(newlyAdded),
-                "",
-                sourceUrl,
-                AuditIssueSeverity.INFORMATION,
-                AuditIssueConfidence.CERTAIN,
-                ISSUE_BACKGROUND,
-                "",
-                AuditIssueSeverity.INFORMATION,
-                baseRequestResponse);
-        return defaultIssueFactory(newlyAdded, ctx);
     }
 
     private static AuditIssue defaultIssueFactory(List<DetectedAbi> abis, IssueContext ctx) {

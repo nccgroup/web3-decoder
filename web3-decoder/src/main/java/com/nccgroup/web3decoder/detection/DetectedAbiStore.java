@@ -149,6 +149,13 @@ public final class DetectedAbiStore {
         return abis.size();
     }
 
+    /** @return the URL the ABI was first stored from, or {@code null} if it is not stored. */
+    public synchronized String firstSeenUrl(String fingerprint) {
+        if (fingerprint == null || !abis.containsKey(fingerprint)) return null;
+        PersistedObject entry = root.getChildObject(fingerprint);
+        return entry == null ? null : entry.getString("firstSeenUrl");
+    }
+
     /** A snapshot of one stored entry with its persisted metadata (URL + timestamp). */
     public static final class Entry {
         private final DetectedAbi abi;
